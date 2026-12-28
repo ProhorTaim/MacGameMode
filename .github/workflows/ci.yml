@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     name: Build arm64 and x86_64
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       BUILD_NUMBER: ${{ github.run_number }}
     steps:
