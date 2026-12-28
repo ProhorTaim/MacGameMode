@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15-intel, macos-15]
+        runner: [macos-26-intel, macos-26]
     env:
       BUILD_NUMBER: ${{ github.run_number }}
     steps:
