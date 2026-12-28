@@ -13,12 +13,8 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.runner }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15-intel, macos-15]
+    name: Build arm64 and x86_64
+    runs-on: macos-15
     env:
       BUILD_NUMBER: ${{ github.run_number }}
     steps:
@@ -33,20 +29,23 @@ jobs:
             VERSION="1.2.1"
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-      - name: Build app
-        run: ./build.sh
-      - name: Test app bundles
-        run: ./tools/test-build.sh
-      - name: Package installers
-        run: ./tools/package.sh
-      - name: Test installers
-        run: ./tools/test-package.sh
+      - name: Build and test both architectures
+        run: |
+          mkdir -p release
+          for arch in arm64 x86_64; do
+            ARCH="$arch" ./build.sh
+            ARCH="$arch" ./tools/test-build.sh
+            ARCH="$arch" ./tools/package.sh
+            ARCH="$arch" ./tools/test-package.sh
+            mv "dist/GameMode-${VERSION}-${arch}.dmg" release/
+            mv "dist/GameMode-${VERSION}-${arch}.zip" release/
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-${{ runner.arch }}
+          name: macos-installers
           path: |
-            dist/GameMode-*.dmg
-            dist/GameMode-*.zip
+            release/GameMode-*.dmg
+            release/GameMode-*.zip
           if-no-files-found: error
           retention-days: 14
 
@@ -60,15 +59,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: macos-*
-          path: dist
+          name: macos-installers
+          path: release
           merge-multiple: true
       - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release upload "$GITHUB_REF_NAME" release/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --title "MacGameMode ${GITHUB_REF_NAME#v} — исправление ошибок" --generate-notes
+            gh release create "$GITHUB_REF_NAME" release/* --title "MacGameMode ${GITHUB_REF_NAME#v} — исправление ошибок" --generate-notes
           fi

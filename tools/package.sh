@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 
 APP="dist/GameMode.app"
 VERSION="${VERSION:-1.2.1}"
-ARCH="$(uname -m)"
+ARCH="${ARCH:-$(uname -m)}"
 STAGING="$(mktemp -d)"
 DMG="dist/GameMode-${VERSION}-${ARCH}.dmg"
 ZIP="dist/GameMode-${VERSION}-${ARCH}.zip"

@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 
 APP="dist/GameMode.app"
 HUB="$APP/Contents/Helpers/GameModeHub.app"
-ARCH="$(uname -m)"
+ARCH="${ARCH:-$(uname -m)}"
 TARGET="${ARCH}-apple-macos13.0"
 VERSION="${VERSION:-1.2.1}"
 BUILD_NUMBER="${BUILD_NUMBER:-3}"
@@ -15,6 +15,10 @@ if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
 fi
 if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
 	echo "BUILD_NUMBER должен быть целым неотрицательным числом." >&2
+	exit 1
+fi
+if [[ "$ARCH" != arm64 && "$ARCH" != x86_64 ]]; then
+	echo "ARCH должен быть arm64 или x86_64." >&2
 	exit 1
 fi
 

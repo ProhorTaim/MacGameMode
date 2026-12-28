@@ -6,7 +6,7 @@ APP="dist/GameMode.app"
 HUB="$APP/Contents/Helpers/GameModeHub.app"
 VERSION="${VERSION:-1.2.1}"
 BUILD_NUMBER="${BUILD_NUMBER:-3}"
-ARCH="$(uname -m)"
+ARCH="${ARCH:-$(uname -m)}"
 
 require_executable() {
 	if [[ ! -x "$1" ]]; then
