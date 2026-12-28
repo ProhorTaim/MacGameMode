@@ -341,6 +341,16 @@ final class GameModeEngine {
         saveState(state)
     }
 
+    /// Забывает текущую игру (после её выхода режим остаётся включённым — открывается хаб).
+    func clearGame() {
+        guard var state = loadState(), state.active else { return }
+        state.gameName = nil
+        state.gamePath = nil
+        state.gamePid = nil
+        state.gameAutoExit = nil
+        saveState(state)
+    }
+
     // MARK: Вход в игровой режим
 
     func enter(config: GameModeConfig, appsToQuit: [QuitCandidate], protection: HogProtection = HogProtection()) -> EnterResult {

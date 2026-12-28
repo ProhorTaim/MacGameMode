@@ -44,6 +44,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var launcher: LauncherWindowController?
     let launcherGrace: TimeInterval = 6.0
 
+    // Игровой хаб — отдельный helper-процесс GameModeHub.app
+    var hubProcess: Process?
+    var hubKind: HubLaunchMode?
+    var hubExpected = false            // интерактивный хаб должен быть на экране (режим активен, игры нет)
+    var gameHasLoadingOverlay = false  // поверх запускаемой игры сейчас экран загрузки хаба
+    var hubKillDeadline: Date?
+    var hubCrashTimes: [Date] = []
+
     let hotKeySignature: OSType = 0x474D4F44 // 'GMOD'
 
     // MARK: Жизненный цикл
@@ -89,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if active || (engine.loadState()?.active ?? false) {
             engine.log("Завершение приложения — выхожу из игрового режима")
+            killHub(reason: "завершение приложения")
             _ = engine.exit(reason: "app-quit")
             active = false
             endSleepAssertion()
@@ -291,6 +300,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Горячая клавиша ⌃⌥⌘H: развернуть HUD поверх всех окон и отпустить курсор из захвата игры.
     private func summonHUD() {
+        // Пока на экране игровой хаб или его экран загрузки, пилюля HUD не нужна.
+        if hubProcess?.isRunning == true { return }
         hud.toggleFromHotKey()
     }
 
@@ -327,6 +338,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     beginPlay(req)
                 } else if req.action == "launcher" {
                     showLauncher()
+                } else if req.action == "hubPlay" {
+                    beginHubPlay(req)
+                } else if req.action == "exit" {
+                    beginExit()
+                } else if req.action == "display" {
+                    applyHubDisplay(req.value ?? "")
+                } else if req.action == "setting" {
+                    applyHubSetting(key: req.path, value: req.value)
                 }
             } else {
                 switch command {
@@ -381,6 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Разрешение на управление Mac (Accessibility) нужно и для разворота игры, и для перехвата клавиш яркости/громкости.
         requestAccessibilityPromptIfNeeded()
         launcher?.close()
+        if hubProcess != nil { killHub(reason: "новый вход в режим") }
         busy = true
         pendingAction = nil
         hud.showWorking("Включаю игровой режим…")
@@ -394,8 +414,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.active = result.ok
                 if result.ok {
                     self.mediaKeys?.enable()
-                    self.hud.showActive(freedMB: result.state.freedEstimateMB)
                     if config.preventSleep { self.beginSleepAssertion() }
+                    // Вместо HUD открываем полноэкранный игровой хаб. Если helper не запустился —
+                    // остаёмся с активной пилюлей HUD, чтобы режимом всё равно можно было управлять.
+                    if !self.launchHub(mode: .hub) {
+                        self.hud.showActive(freedMB: result.state.freedEstimateMB)
+                    }
                 } else {
                     self.mediaKeys?.disable()
                     self.hud.hide()
@@ -421,11 +445,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         guard active || (engine.loadState()?.active ?? false) else {
             active = false
+            killHub(reason: "режим уже выключен")
             mediaKeys?.disable()
+            endSleepAssertion()
             hud.hide()
             return
         }
-        // Ручной выход (или автовыход по завершении игры): мониторинг игры больше не нужен.
+        // Ручной выход: мониторинг игры больше не нужен.
         // play-reset — служебный выход перед повтором `play`, его отложенный запуск сохраняем.
         if reason != "play-reset" { pendingPlay = nil }
         gameLaunchSeq += 1
@@ -440,10 +466,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         gameWindowAttempts = 0
         gameWindowPid = 0
         gameWindowPermLogged = false
+        gameHasLoadingOverlay = false
+        hubKillDeadline = nil
+        hubExpected = false
         busy = true
         exiting = true
         pendingAction = nil
-        hud.showWorking("Возвращаю систему…")
+        // Если хаб уже на экране (или крутит экран загрузки) — показываем на нём
+        // «Выключаю режим…» и убиваем его только после восстановления системы.
+        // Иначе, как и раньше, работает пилюля HUD.
+        if hubProcess != nil {
+            notifyHub(HubNotify.showShutdown)
+            hud.hide()
+        } else {
+            hud.showWorking("Возвращаю систему…")
+        }
         engineQueue.async {
             _ = self.engine.exit(reason: reason)
             DispatchQueue.main.async {
@@ -452,6 +489,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.active = false
                 self.endSleepAssertion()
                 self.mediaKeys?.disable()
+                self.killHub(reason: "режим выключен")
                 self.hud.hide()
                 self.updateStatusIcon()
                 self.runPending()
@@ -469,7 +507,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard app.activationPolicy == .regular, app.processIdentifier != me else { continue }
             guard let url = app.bundleURL else { continue }
             let bundleID = app.bundleIdentifier ?? ""
-            if bundleID == "com.apple.finder" || bundleID == "local.gamemode.agent" { continue }
+            if bundleID == "com.apple.finder" || bundleID == "local.gamemode.agent" || bundleID == "local.gamemode.hub" { continue }
+            if let hubPID = hubProcess?.processIdentifier, app.processIdentifier == hubPID { continue }
             if let game, appMatchesGame(app, spec: game, running: runningGame) { continue }
             if config.keepBundleIDs.contains(bundleID) { continue }
 
@@ -495,7 +534,244 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return result
     }
 
-    // MARK: Запуск игры (лаунчер / `gamemode play`) и автовыход после её завершения
+    // MARK: Игровой хаб (helper-процесс GameModeHub.app)
+
+    private func hubExecutableURL() -> URL? {
+        let bundled = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Helpers/GameModeHub.app/Contents/MacOS/GameModeHub")
+        if FileManager.default.isExecutableFile(atPath: bundled.path) { return bundled }
+        let exe = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        let alt = exe.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Helpers/GameModeHub.app/Contents/MacOS/GameModeHub")
+        return FileManager.default.isExecutableFile(atPath: alt.path) ? alt : nil
+    }
+
+    private func notifyHub(_ name: Notification.Name, userInfo: [String: String]? = nil) {
+        DistributedNotificationCenter.default().postNotificationName(
+            name, object: nil, userInfo: userInfo, deliverImmediately: true
+        )
+    }
+
+    /// Запускает helper хаба: интерактивный (`--hub`) или только экран загрузки (`--loading`).
+    @discardableResult
+    private func launchHub(mode: HubLaunchMode, gameName: String = "", gamePath: String = "") -> Bool {
+        if hubProcess != nil { killHub(reason: "перезапуск хаба") }
+        guard let executable = hubExecutableURL() else {
+            engine.log("хаб: не найден GameModeHub.app в составе GameMode.app")
+            return false
+        }
+        let process = Process()
+        process.executableURL = executable
+        var args: [String]
+        switch mode {
+        case .hub:
+            args = ["--hub"]
+        case .loading:
+            args = ["--loading", gameName, gamePath]
+        }
+        args += ["--parent", "\(getpid())"]
+        process.arguments = args
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            engine.log("хаб: не удалось запустить GameModeHub: \(error.localizedDescription)")
+            return false
+        }
+        let pid = process.processIdentifier
+        process.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.async { self?.hubProcessTerminated(pid: pid) }
+        }
+        hubProcess = process
+        hubKind = mode
+        hubKillDeadline = nil
+        gameHasLoadingOverlay = false
+        hubExpected = (mode == .hub)
+        hud.hide()
+        switch mode {
+        case .hub:
+            engine.log("хаб: запущен интерактивный хаб (pid \(pid))")
+        case .loading:
+            engine.log("хаб: запущен экран загрузки «\(gameName)» (pid \(pid))")
+        }
+        return true
+    }
+
+    /// Закрывает процесс хаба (если он запущен) и сбрасывает связанные флаги.
+    private func killHub(reason: String) {
+        hubExpected = false
+        gameHasLoadingOverlay = false
+        hubKillDeadline = nil
+        guard let process = hubProcess else {
+            hubKind = nil
+            return
+        }
+        let pid = process.processIdentifier
+        hubProcess = nil
+        hubKind = nil
+        engine.log("хаб: закрываю процесс (pid \(pid), причина: \(reason))")
+        if process.isRunning { process.terminate() }
+        // Страховка: если хаб не завершился по SIGTERM, добиваем, чтобы он не висел поверх игры.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.4) {
+            if process.isRunning, pid > 0 { kill(pid, SIGKILL) }
+        }
+    }
+
+    private func hubProcessTerminated(pid: pid_t) {
+        guard let process = hubProcess, process.processIdentifier == pid else { return }
+        hubProcess = nil
+        let kind = hubKind
+        hubKind = nil
+        hubKillDeadline = nil
+        let wasExpected = hubExpected
+        hubExpected = false
+
+        if gameHasLoadingOverlay {
+            // Хаб упал, пока поверх игры висел экран загрузки — просто показываем HUD игры.
+            gameHasLoadingOverlay = false
+            if active, !busy, !exiting, let spec = gameSpec, gameApp != nil {
+                hud.showActive(freedMB: engine.loadState()?.freedEstimateMB ?? 0, gameName: spec.name)
+            }
+        }
+        if wasExpected {
+            engine.log("хаб: процесс завершился неожиданно")
+            if active, !busy, !exiting { scheduleHubRelaunch() }
+        } else if kind != nil {
+            engine.log("хаб: процесс завершился")
+        }
+    }
+
+    /// Перезапуск интерактивного хаба после неожиданного падения (не больше 3 раз за 30 с).
+    private func scheduleHubRelaunch() {
+        let now = Date()
+        hubCrashTimes = hubCrashTimes.filter { now.timeIntervalSince($0) < 30 }
+        guard hubCrashTimes.count < 3 else {
+            engine.log("хаб: слишком часто завершается — оставляю HUD")
+            hud.showActive(freedMB: engine.loadState()?.freedEstimateMB ?? 0, note: "Хаб недоступен — выйдите: ⌃⌥⌘G")
+            return
+        }
+        hubCrashTimes.append(now)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self, self.active, !self.busy, !self.exiting else { return }
+            guard self.pendingAction != "exit", self.pendingPlay == nil, self.gameApp == nil else { return }
+            guard let state = self.engine.loadState(), state.active, state.phase == "active", state.gameName == nil else { return }
+            guard self.hubProcess == nil else { return }
+            if !self.launchHub(mode: .hub) {
+                self.hud.showActive(freedMB: state.freedEstimateMB, note: "Хаб недоступен — выйдите: ⌃⌥⌘G")
+            }
+        }
+    }
+
+    /// Сообщает хабу, что запуск игры не удался: хаб убирает экран загрузки и показывает ошибку.
+    private func rejectHubPlay(_ message: String) {
+        engine.log("хаб: запуск игры отклонён — \(message)")
+        gameHasLoadingOverlay = false
+        hubKillDeadline = nil
+        if let process = hubProcess, process.isRunning {
+            hubExpected = true
+            notifyHub(HubNotify.cancelLoading, userInfo: ["message": message])
+        } else if active, !busy, !exiting {
+            scheduleHubRelaunch()
+            if hubProcess == nil {
+                hud.showActive(freedMB: engine.loadState()?.freedEstimateMB ?? 0, note: "\(message) — выйдите: ⌃⌥⌘G")
+            }
+        }
+    }
+
+    /// Команда хаба `hubPlay`: запуск выбранной в хабе игры.
+    private func beginHubPlay(_ raw: PlayCommand) {
+        guard active, !busy, !exiting else {
+            engine.log("хаб: hubPlay проигнорирован (режим занят)")
+            return
+        }
+        guard hubProcess != nil else { return }
+        guard gameApp == nil else {
+            rejectHubPlay("Игра уже запущена")
+            return
+        }
+        let url = URL(fileURLWithPath: (raw.path as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath()
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue, url.pathExtension.lowercased() == "app" else {
+            rejectHubPlay("Игра не найдена: \(raw.name.isEmpty ? raw.path : raw.name)")
+            return
+        }
+        var spec = raw
+        spec.action = "play"
+        spec.path = url.path
+        if spec.name.isEmpty { spec.name = GameLibrary.displayName(forApp: url) }
+        hubExpected = false
+        launchOrAttachGame(spec, url: url, fromHub: true)
+    }
+
+    /// Команда хаба `display`: сохранить выбор разрешения и переключить дисплей прямо в режиме.
+    private func applyHubDisplay(_ raw: String) {
+        let spec = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !spec.isEmpty else { return }
+        guard active, !busy, !exiting, hubProcess?.isRunning == true else {
+            engine.log("хаб: команда разрешения проигнорирована (режим не активен или хаб закрыт)")
+            return
+        }
+        var config = engine.loadConfig()
+        guard config.displayMode != spec else { return }
+        config.displayMode = spec
+        engine.saveConfig(config)
+        engine.log("хаб: разрешение экрана → \(spec)")
+        engineQueue.async { [weak self] in self?.engine.switchDisplayDuringMode(spec: spec) }
+    }
+
+    /// Команда хаба `setting`: изменить настройку режима (ключ в path, значение в value).
+    private func applyHubSetting(key: String, value: String?) {
+        guard active, !busy, !exiting, hubProcess?.isRunning == true else {
+            engine.log("хаб: команда настройки «\(key)» проигнорирована (режим не активен или хаб закрыт)")
+            return
+        }
+        let on = value == "1" || value?.lowercased() == "true" || value?.lowercased() == "yes"
+        var config = engine.loadConfig()
+        switch key {
+        case "quitApps":
+            guard config.quitApps != on else { return }
+            config.quitApps = on
+            engine.saveConfig(config)
+            engine.log("хаб: закрывать приложения при входе → \(on ? "да" : "нет")")
+        case "reopenApps":
+            guard config.reopenApps != on else { return }
+            engine.updateReopenApps(on)
+            engine.log("хаб: открывать приложения после выхода → \(on ? "да" : "нет")")
+        case "preventSleep":
+            guard config.preventSleep != on else { return }
+            config.preventSleep = on
+            engine.saveConfig(config)
+            if on { beginSleepAssertion() } else { endSleepAssertion() }
+            engine.log("хаб: не давать Mac засыпать → \(on ? "да" : "нет")")
+        default:
+            break
+        }
+    }
+
+    /// Экран загрузки поверх игры закрывается, когда окно игры готово (или истёк срок ожидания).
+    /// После этого хаб убивается, а на экране появляется активная пилюля HUD.
+    private func maybeDismissLoadingHub() {
+        guard gameHasLoadingOverlay, let deadline = hubKillDeadline else { return }
+        guard gameWindowDone || Date() >= deadline else { return }
+        gameHasLoadingOverlay = false
+        hubKillDeadline = nil
+        if hubProcess != nil { killHub(reason: "игра готова") }
+        guard active, !busy, !exiting, gameApp != nil, let spec = gameSpec else { return }
+        hud.showActive(freedMB: engine.loadState()?.freedEstimateMB ?? 0, gameName: spec.name)
+    }
+
+    /// После выхода игры режим остаётся включённым: открываем хаб заново.
+    private func returnToHubAfterGame() {
+        guard active, !busy, !exiting, pendingAction != "exit", pendingPlay == nil else { return }
+        guard let state = engine.loadState(), state.active else { return }
+        if !launchHub(mode: .hub) {
+            hud.showActive(freedMB: state.freedEstimateMB, note: "Хаб недоступен — выйдите: ⌃⌥⌘G")
+        }
+    }
+
+    // MARK: Запуск игры (лаунчер / `gamemode play`) и возврат в хаб после её завершения
 
     func showLauncher() {
         if busy || active || (engine.loadState()?.active ?? false) {
@@ -588,7 +864,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Вход в режим (если ещё не вошли) и запуск выбранной игры; после её выхода — автовыход.
+    /// Вход в режим (если ещё не вошли) и запуск выбранной игры; после её выхода — возврат в игровой хаб.
     func beginPlay(_ raw: PlayCommand) {
         var spec = raw
         let url = URL(fileURLWithPath: (raw.path as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath()
@@ -599,7 +875,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if spec.name.isEmpty { spec.name = GameLibrary.displayName(forApp: url) }
         spec.path = url.path
-        if busy { pendingPlay = spec; return }
+        if busy {
+            pendingPlay = spec
+            notifyHub(HubNotify.showLoading, userInfo: ["name": spec.name, "path": spec.path])
+            return
+        }
         launcher?.close()
 
         if active {
@@ -617,7 +897,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         requestAccessibilityPromptIfNeeded()
         busy = true
         pendingPlay = nil
-        hud.showWorking("Включаю игровой режим…")
+        // Пока идёт вход в режим, показываем полноэкранный экран загрузки (хаб в режиме `--loading`).
+        // Если helper не запустился — работает обычная пилюля HUD.
+        if !launchHub(mode: .loading, gameName: spec.name, gamePath: spec.path) {
+            hud.showWorking("Включаю игровой режим…")
+        }
         let config = engine.loadConfig()
         let running = runningGameApp(for: url)
         let protection = hogProtection(for: url, running: running)
@@ -631,7 +915,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if result.ok {
                     self.mediaKeys?.enable()
                     if config.preventSleep { self.beginSleepAssertion() }
-                    self.hud.showActive(freedMB: result.state.freedEstimateMB, gameName: spec.name)
                     // Если за время входа пользователь попросил выйти или запустить другую игру,
                     // не запускаем устаревший запрос — runPending ниже займётся новым.
                     if self.pendingAction != "exit" && self.pendingPlay == nil {
@@ -639,6 +922,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }
                 } else {
                     self.mediaKeys?.disable()
+                    self.killHub(reason: "не удалось войти в игровой режим")
                     self.hud.hide()
                     self.engine.log("play: не удалось войти в игровой режим")
                 }
@@ -648,10 +932,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func launchOrAttachGame(_ spec: PlayCommand, url: URL) {
+    private func launchOrAttachGame(_ spec: PlayCommand, url: URL, fromHub: Bool = false) {
         // Новый запуск отменяет доставку результата предыдущего незавершённого запуска.
         gameLaunchSeq += 1
         let seq = gameLaunchSeq
+        if let hub = hubProcess, hub.isRunning {
+            // Экран загрузки: обновляем имя (прямой `gamemode play`) или показываем его поверх
+            // интерактивного хаба, если игра запускается напрямую при уже открытом хабе.
+            hubExpected = false
+            notifyHub(HubNotify.showLoading, userInfo: ["name": spec.name, "path": spec.path])
+        }
         if let running = runningGameApp(for: url) {
             attachGameSession(app: running, spec: spec, alreadyRunning: true)
             return
@@ -670,16 +960,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 if let app, error == nil {
                     // Приложение может успеть завершиться сразу (скриптовая обёртка) — это не ошибка запуска:
-                    // monitorGame разберётся и либо отключит автовыход, либо дождётся конца игры.
+                    // monitorGame разберётся и вернёт хаб.
                     self.attachGameSession(app: app, spec: spec, alreadyRunning: false)
                 } else {
                     let msg = error?.localizedDescription ?? "приложение не запустилось"
                     self.engine.log("play: не удалось запустить \(spec.name) (\(url.path)): \(msg)")
-                    self.hud.showActive(
-                        freedMB: self.engine.loadState()?.freedEstimateMB ?? 0,
-                        note: "Не удалось запустить \(spec.name) — выйдите: ⌃⌥⌘G"
-                    )
-                    self.beginExit(reason: "play-launch-failed")
+                    if fromHub {
+                        // Режим не выключаем: хаб просто убирает экран загрузки и показывает ошибку.
+                        self.rejectHubPlay("Не удалось запустить \(spec.name)")
+                    } else {
+                        self.hud.showActive(
+                            freedMB: self.engine.loadState()?.freedEstimateMB ?? 0,
+                            note: "Не удалось запустить \(spec.name) — выйдите: ⌃⌥⌘G"
+                        )
+                        self.beginExit(reason: "play-launch-failed")
+                    }
                 }
             }
         }
@@ -698,19 +993,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let pid = rawPid > 0 ? rawPid : 0
         let pidText = pid > 0 ? "pid \(pid)" : "pid неизвестен — процесс уже завершился"
         let how = alreadyRunning ? "уже была запущена — слежу за ней" : "запущена"
-        let autoNote = alreadyRunning
-            ? "да"
-            : (gameIsLauncher ? "если проживёт ≥ \(Int(launcherGrace)) с, иначе выйти вручную" : "если проживёт ≥ \(Int(launcherGrace)) с, иначе выйти вручную")
-        engine.log("игра: \(spec.name) (\(pidText)) \(how); автовыход: \(autoNote)")
+        engine.log("игра: \(spec.name) (\(pidText)) \(how); после выхода вернётся игровой хаб")
         updateGameState(name: spec.name, path: spec.path, pid: pid, autoExit: true)
-        if let state = engine.loadState() {
-            hud.showActive(freedMB: state.freedEstimateMB, gameName: spec.name)
-        }
         gameWindowDone = false
         gameWindowInFlight = false
         gameWindowAttempts = 0
         gameWindowPid = pid
         gameWindowPermLogged = false
+        if let hub = hubProcess, hub.isRunning {
+            // Пока окно игры не готово, поверх неё крутится экран загрузки хаба.
+            // Как только окно развернётся (или истечёт срок ожидания), хаб будет убит и появится HUD.
+            hubExpected = false
+            gameHasLoadingOverlay = true
+            hubKillDeadline = Date().addingTimeInterval(GameWindowHelper.isTrusted ? 12.0 : 2.5)
+            hud.hide()
+        } else {
+            gameHasLoadingOverlay = false
+            hubKillDeadline = nil
+            if let state = engine.loadState() {
+                hud.showActive(freedMB: state.freedEstimateMB, gameName: spec.name)
+            }
+        }
         // Окно должно появиться на переднем плане и (при разрешении на управление Mac / Accessibility)
         // развернуться на весь экран. Без разрешения игра всё равно видна и активна.
         GameWindowHelper.activate(app)
@@ -749,6 +1052,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if gameWindowAttempts >= 40 {
             gameWindowDone = true
             engine.log("игра: \(name) — окно не удалось развернуть на весь экран (не появилось доступное окно или приложение не поддерживает)")
+            maybeDismissLoadingHub()
             return
         }
 
@@ -770,15 +1074,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     self.gameWindowDone = true
                     self.engine.log("игра: \(name) — окно не удалось развернуть на весь экран: \(outcome.message)")
                 }
+                self.maybeDismissLoadingHub()
             }
         }
     }
 
-    /// Раз в тик проверяет, жива ли игра. Если завершилась — выходит из режима.
-    /// Исключение: только что запущенное приложение закрылось за первые 6 с
-    /// (скриптовая обёртка, лаунчер передал управление другой программе, либо игра упала
-    /// при старте) — тогда автовыход отключается, чтобы не выйти из режима посреди запуска;
-    /// пользователь выходит вручную. Уже работавшая до входа игра считается «взрослой».
+    /// Раз в тик проверяет, жива ли игра. Если завершилась — режим НЕ выключается:
+    /// текущая игра забывается, а на экран возвращается игровой хаб.
+    /// Так происходит и для «взрослой» игры, и для обёртки/лаунчера, закрывшейся за первые 6 с
+    /// (режим просто остаётся включённым с хабом — пользователь может запустить игру снова или выйти).
     private func monitorGame() {
         guard let app = gameApp else { return }
         // Проверяем сам процесс (kill(pid, 0) + путь исполняемого файла), а не только
@@ -793,6 +1097,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if stillAlive {
             tryApplyGameWindow()
+            maybeDismissLoadingHub()
             return
         }
         let lived = Date().timeIntervalSince(gameLaunchDate ?? Date())
@@ -815,21 +1120,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         gameWindowAttempts = 0
         gameWindowPid = 0
         gameWindowPermLogged = false
+        gameHasLoadingOverlay = false
+        hubKillDeadline = nil
+
+        if hubProcess != nil { killHub(reason: "игра завершилась") }
+        engineQueue.async { [weak self] in self?.engine.clearGame() }
 
         if armed {
             let worked = wasAlreadyRunning ? "была запущена до входа" : "работала \(Int(lived)) с"
-            engine.log("игра завершилась: \(name) (\(worked)) — выхожу из игрового режима")
-            beginExit(reason: "game-exit")
+            engine.log("игра завершилась: \(name) (\(worked)) — возвращаюсь в игровой хаб")
         } else {
             let kind = wasLauncher ? "обёртка/лаунчер" : "приложение"
-            engine.log("\(kind) «\(name)» завершилось через \(String(format: "%.1f", lived)) с (< \(Int(launcherGrace)) с) — автовыход отключён, выйдите вручную (⌃⌥⌘G)")
-            engineQueue.async { [weak self] in self?.engine.setGameAutoExit(false) }
-            let freed = engine.loadState()?.freedEstimateMB ?? 0
-            let note = wasLauncher
-                ? "Лаунчер закрылся — выйдите: ⌃⌥⌘G"
-                : "Игра закрылась сразу — выйдите: ⌃⌥⌘G"
-            hud.showActive(freedMB: freed, gameName: name, note: note)
+            engine.log("\(kind) «\(name)» завершилось через \(String(format: "%.1f", lived)) с (< \(Int(launcherGrace)) с) — возвращаюсь в хаб, режим остаётся включённым")
         }
+        returnToHubAfterGame()
     }
 
     /// Жив ли ещё процесс игры. Проверяем и путь бинарника, чтобы не спутать с новым процессом,

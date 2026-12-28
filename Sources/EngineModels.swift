@@ -45,6 +45,8 @@ struct PlayCommand: Codable {
     var path: String = ""
     var name: String = ""
     var args: [String]? = nil
+    /// Дополнительное значение для команд хаба (настройка, разрешение экрана).
+    var value: String? = nil
 }
 
 /// Запись о режиме дисплея для восстановления после выхода (в т.ч. аварийного).

@@ -185,6 +185,63 @@ extension GameModeEngine {
         saveState(state)
     }
 
+    /// Смена разрешения дисплея прямо в активном режиме (из настроек хаба).
+    /// Исходный режим (до входа в игровой режим) сохраняется один раз и вернётся при выходе.
+    func switchDisplayDuringMode(spec: String) {
+        guard var state = loadState(), state.active, state.phase == "active" else { return }
+        let id = CGMainDisplayID()
+        guard let current = currentDisplayRecord(displayID: id) else { return }
+        let value = spec.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        func same(_ a: DisplayModeRecord, _ b: DisplayModeRecord) -> Bool {
+            a.width == b.width && a.height == b.height
+                && a.pixelWidth == b.pixelWidth && a.pixelHeight == b.pixelHeight
+        }
+
+        // «Не менять» — возвращаем исходный режим, если до этого дисплей переключался.
+        if value.isEmpty || value == "keep" || value == "off" || value == "none" {
+            if state.displaySwitched, state.displayModeOriginal != nil {
+                restoreDisplayMode(state)
+                if let now = currentDisplayRecord(displayID: id) {
+                    state.displayModeApplied = now.summary
+                    log("хаб: дисплей возвращён в исходный режим \(now.summary)")
+                }
+                var updated = state
+                updated.displaySwitched = false
+                saveState(updated)
+            }
+            return
+        }
+
+        guard let target = preferredDisplayMode(for: value, displayID: id) else {
+            log("хаб: режим дисплея «\(spec)» недоступен")
+            return
+        }
+        let targetRecord = displayRecord(from: target, displayID: id)
+
+        // Запоминаем исходный режим до первой смены разрешения в этой сессии.
+        if state.displayModeOriginal == nil {
+            state.displayModeOriginal = current
+        }
+        saveState(state)
+
+        if same(targetRecord, current) {
+            log("хаб: дисплей уже в режиме \(current.summary)")
+            return
+        }
+
+        if setDisplayMode(target, displayID: id) {
+            usleep(450_000)
+            let now = currentDisplayRecord(displayID: id)
+            state.displaySwitched = true
+            state.displayModeApplied = now?.summary ?? "\(target.width)×\(target.height) pt"
+            log("хаб: дисплей переключён: \(current.summary) → \(state.displayModeApplied ?? "?")")
+        } else {
+            log("хаб: не удалось переключить дисплей в \(target.width)×\(target.height) pt")
+        }
+        saveState(state)
+    }
+
     /// Выход: возвращает исходный режим дисплея (если он был изменён).
     func restoreDisplayMode(_ state: GameModeState) {
         guard state.displaySwitched, let original = state.displayModeOriginal else { return }

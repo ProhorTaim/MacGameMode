@@ -267,7 +267,7 @@ final class LauncherWindowController: NSObject, NSTableViewDataSource, NSTableVi
         if games.isEmpty {
             subtitleLabel.stringValue = "Игры не найдены. Нажмите «Выбрать другую игру…» и укажите .app вручную."
         } else {
-            subtitleLabel.stringValue = "Игровой режим включится сам, а после выхода из игры система восстановится. Найдено игр: \(games.count)."
+            subtitleLabel.stringValue = "Игровой режим включится сам, а после выхода из игры откроется игровой хаб. Найдено игр: \(games.count)."
         }
     }
 
