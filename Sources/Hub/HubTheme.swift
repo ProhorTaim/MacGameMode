@@ -274,9 +274,7 @@ final class HubGlassPanel: HubFlippedView {
             g.style = style == .clear ? .clear : .regular
             g.contentView = content
             g.tintColor = tint
-            if #available(macOS 27.0, *) {
-                g.effectIsInteractive = interactive
-            }
+            Self.setGlassInteractive(interactive, on: g)
             addSubview(g)
             glassView = g
         } else {
@@ -307,6 +305,13 @@ final class HubGlassPanel: HubFlippedView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private static func setGlassInteractive(_ interactive: Bool, on view: NSView?) {
+        guard #available(macOS 27.0, *),
+              let view,
+              view.responds(to: NSSelectorFromString("setEffectIsInteractive:")) else { return }
+        view.setValue(interactive, forKey: "effectIsInteractive")
+    }
 
     private static func fallbackBase(style: GlassStyle) -> NSColor {
         switch style {
@@ -354,9 +359,7 @@ final class HubGlassPanel: HubFlippedView {
     }
 
     func setInteractive(_ interactive: Bool) {
-        if #available(macOS 27.0, *), let g = glassView as? NSGlassEffectView {
-            g.effectIsInteractive = interactive
-        }
+        Self.setGlassInteractive(interactive, on: glassView)
     }
 
     override func layout() {
