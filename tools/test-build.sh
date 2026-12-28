@@ -30,9 +30,9 @@ require_executable "$APP/Contents/MacOS/GameMode"
 require_executable "$APP/Contents/MacOS/gamemode-cli"
 require_executable "$HUB/Contents/MacOS/GameModeHub"
 require_executable dist/bin/gamemode
-lipo -verify_arch "$ARCH" "$APP/Contents/MacOS/GameMode"
-lipo -verify_arch "$ARCH" "$APP/Contents/MacOS/gamemode-cli"
-lipo -verify_arch "$ARCH" "$HUB/Contents/MacOS/GameModeHub"
+lipo "$APP/Contents/MacOS/GameMode" -verify_arch "$ARCH"
+lipo "$APP/Contents/MacOS/gamemode-cli" -verify_arch "$ARCH"
+lipo "$HUB/Contents/MacOS/GameModeHub" -verify_arch "$ARCH"
 [[ -s "$APP/Contents/Resources/AppIcon.icns" ]]
 [[ -s "$HUB/Contents/Resources/AppIcon.icns" ]]
 
