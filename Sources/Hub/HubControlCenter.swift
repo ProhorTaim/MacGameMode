@@ -199,7 +199,12 @@ final class HubCCToggleRow: HubControl {
         let w = bounds.width
         let h = bounds.height
         tile.frame = NSRect(x: 8, y: floor((h - 34) / 2), width: 34, height: 34)
-        iconView.frame = NSRect(x: floor(tile.frame.midX - 9), y: floor(tile.frame.midY - 10), width: 18, height: 20)
+        iconView.frame = NSRect(
+            x: floor((tile.bounds.width - 18) / 2),
+            y: floor((tile.bounds.height - 20) / 2),
+            width: 18,
+            height: 20
+        )
         let toggleW: CGFloat = 46
         let toggleH: CGFloat = 28
         let toggleX = w - 10 - toggleW

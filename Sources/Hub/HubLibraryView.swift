@@ -163,14 +163,16 @@ final class HubLibraryGrid: HubLibraryCollection {
 
     override func relayout(width: CGFloat, height: CGFloat) {
         let avail = availableWidth(for: width)
-        let minCard: CGFloat = width >= 1000 ? 158 : 148
-        let maxCols = 6
+        let minCard: CGFloat = 136
+        let maxCols = 10
         columns = max(2, min(maxCols, Int((avail + spacing) / (minCard + spacing))))
         let cardW = floor((avail - spacing * CGFloat(columns - 1)) / CGFloat(columns))
-        iconSide = HubTheme.clamp(floor(cardW * 0.58), 66, 122)
+        let rows = max(1, Int(ceil(Double(cards.count) / Double(columns))))
+        let preferredIconSide = HubTheme.clamp(floor(cardW * 0.58), 66, 122)
+        let heightPerCard = (height - CGFloat(max(0, rows - 1)) * spacing - insetY * 2 - 12) / CGFloat(rows)
+        iconSide = min(preferredIconSide, max(24, floor(heightPerCard - 72)))
         cardHeight = 16 + iconSide + 10 + 36 + 10
 
-        let rows = max(1, Int(ceil(Double(cards.count) / Double(columns))))
         let contentH = insetY + CGFloat(rows) * cardHeight + CGFloat(max(0, rows - 1)) * spacing + insetY + 12
         let newSize = NSSize(width: max(10, width), height: max(contentH, 10))
         if abs(frame.width - newSize.width) > 0.5 || abs(frame.height - newSize.height) > 0.5 {

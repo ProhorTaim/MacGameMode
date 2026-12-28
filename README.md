@@ -33,6 +33,19 @@ Accessibility) разворачивается на весь экран. Пока
 
 ## Установка
 
+### Из готовой сборки (рекомендуется)
+
+Откройте [Releases](https://github.com/ProhorTaim/MacGameMode/releases), скачайте
+`.dmg` для своего Mac и перетащите `GameMode.app` в `Applications`. В `.zip`
+находится то же приложение без образа диска.
+
+Сборки не подписаны Developer ID и не notarized, поэтому macOS может показать
+предупреждение при первом запуске. Запускайте приложение только если доверяете
+источнику; чтобы открыть его, используйте Finder → Control-клик по приложению →
+«Открыть».
+
+### Сборка из исходников и настройка CLI
+
 ```bash
 git clone https://github.com/ProhorTaim/MacGameMode.git
 cd MacGameMode
@@ -42,14 +55,16 @@ cd MacGameMode
 (В уже существующей локальной копии папка может называться иначе — достаточно
 выполнить `./install.sh` из каталога с проектом.)
 
-Скрипт соберёт приложение и установит:
+Скрипт соберёт приложение и установит его вместе с CLI:
 
 - приложение — `~/Applications/GameMode.app` (значок джойстика в строке меню);
 - CLI — `~/.local/bin/gamemode` (симлинк на бинарник внутри приложения);
 - в `~/.zprofile` добавляется `export PATH="$HOME/.local/bin:$PATH"`, если его там нет.
 
-Нужен только Command Line Tools (`swiftc` уже есть). Пересборка после правок:
-`./install.sh` или просто `./build.sh` (результат в `dist/`).
+Для сборки нужны Command Line Tools (`swiftc`). Пересборка после правок:
+`./install.sh` или `./build.sh` (результат в `dist/`). CI также проверяет сборки
+для Intel и Apple Silicon и прикладывает `.dmg`/`.zip` к GitHub Release при push
+тега вида `v1.2.3`.
 
 ## Использование
 
