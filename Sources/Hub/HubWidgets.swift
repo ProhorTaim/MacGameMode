@@ -320,14 +320,26 @@ final class HubRadioIndicator: HubFlippedView {
 
 // MARK: - Прокручиваемая область без фона
 
+/// Клип-вью, который жёстко фиксирует горизонтальный сдвиг: даже если документ
+/// случайно окажется шире области, горизонтальной прокрутки не возникнет.
+final class HubClipView: NSClipView {
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var rect = super.constrainBoundsRect(proposedBounds)
+        rect.origin.x = 0
+        return rect
+    }
+}
+
 enum HubScroll {
     static func make() -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = NSScrollView(frame: .zero)
+        scroll.contentView = HubClipView(frame: .zero)
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
+        scroll.automaticallyAdjustsContentInsets = false
         scroll.verticalScrollElasticity = .allowed
         scroll.horizontalScrollElasticity = .none
         scroll.borderType = .noBorder

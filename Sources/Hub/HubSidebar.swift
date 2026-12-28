@@ -113,7 +113,7 @@ final class HubSidebar: HubFlippedView {
     var onSelect: ((HubSection) -> Void)?
     var onExit: (() -> Void)?
 
-    private let glass = HubGlassPanel(cornerRadius: 26, tint: NSColor(white: 1, alpha: 0.04))
+    private let glass = HubGlassPanel(cornerRadius: 24, tint: NSColor(hex: 0x0B1324, alpha: 0.34))
     private let sectionLabel = NSTextField(labelWithString: "")
     private let libraryItem = HubSidebarItem(symbol: "gamecontroller.fill", title: "Игры")
     private let settingsItem = HubSidebarItem(symbol: "gearshape.fill", title: "Настройки")
@@ -205,16 +205,16 @@ final class HubSidebar: HubFlippedView {
         let h = bounds.height
         glass.frame = bounds
 
-        let x: CGFloat = 12
+        let x: CGFloat = 10
         let innerW = max(0, w - x * 2)
-        sectionLabel.frame = NSRect(x: 18, y: 22, width: innerW - 12, height: 13)
-        libraryItem.frame = NSRect(x: x, y: 44, width: innerW, height: 42)
-        settingsItem.frame = NSRect(x: x, y: 90, width: innerW, height: 42)
-        separator.frame = NSRect(x: 18, y: 146, width: max(0, w - 36), height: 1)
-        statsTitle.frame = NSRect(x: 18, y: 160, width: innerW - 12, height: 13)
+        sectionLabel.frame = NSRect(x: 18, y: 20, width: innerW - 16, height: 13)
+        libraryItem.frame = NSRect(x: x, y: 40, width: innerW, height: 42)
+        settingsItem.frame = NSRect(x: x, y: 86, width: innerW, height: 42)
+        separator.frame = NSRect(x: 18, y: 141, width: max(0, w - 36), height: 1)
+        statsTitle.frame = NSRect(x: 18, y: 154, width: innerW - 16, height: 13)
 
-        let rowH: CGFloat = 25
-        var y: CGFloat = 184
+        let rowH: CGFloat = 26
+        var y: CGFloat = 178
         let statTextX: CGFloat = 36
         let statTextW = max(0, w - statTextX - 14)
         for (icon, label) in [(statFreedIcon, statFreed), (statClosedIcon, statClosed), (statDisplayIcon, statDisplay)] {
@@ -224,7 +224,7 @@ final class HubSidebar: HubFlippedView {
         }
 
         let exitH: CGFloat = 36
-        let exitY = h - 12 - exitH
+        let exitY = h - 10 - exitH
         exitButton.frame = NSRect(x: x, y: exitY, width: innerW, height: exitH)
 
         let hintH: CGFloat = 48

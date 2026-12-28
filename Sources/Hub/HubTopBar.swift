@@ -2,61 +2,27 @@ import AppKit
 
 // MARK: - Верхняя панель хаба: бургер, бренд, часы, батарея, выход
 
-final class HubBadgeView: HubFlippedView {
-    private let glass = HubGlassPanel(cornerRadius: 11, tint: NSColor(hex: 0x2F6BFF, alpha: 0.34))
-    private let label = HubTheme.label("", size: 9.5, weight: .heavy, color: HubTheme.textPrimary)
-    private var text: String
-
-    init(text: String) {
-        self.text = text
-        super.init(frame: .zero)
-        addSubview(glass)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: HubTheme.font(9.5, .heavy),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.92),
-            .kern: 1.1
-        ]
-        label.attributedStringValue = NSAttributedString(string: text, attributes: attrs)
-        addSubview(label)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    var preferredWidth: CGFloat {
-        let w = ceil((text as NSString).size(withAttributes: [
-            .font: HubTheme.font(9.5, .heavy),
-            .kern: 1.1
-        ]).width)
-        return w + 22
-    }
-
-    override func layout() {
-        super.layout()
-        glass.frame = bounds
-        let size = label.attributedStringValue.size()
-        label.frame = NSRect(x: 11, y: floor((bounds.height - size.height) / 2),
-                             width: bounds.width - 22, height: ceil(size.height))
-    }
-}
-
 final class HubTopBar: HubFlippedView {
     var onBurger: (() -> Void)?
     var onExit: (() -> Void)?
+    var onControlCenter: (() -> Void)?
 
     private let burgerButton = HubPillButton(symbol: "line.3.horizontal", title: "", style: .neutral, fontSize: 14)
     private let brandIcon = NSImageView()
     private static let brandText = "MacGameMode"
-    private let brandLabel = HubTheme.label(brandText, size: 15.5, weight: .bold, rounded: true)
-    private let badge = HubBadgeView(text: "ИГРОВОЙ РЕЖИМ")
+    private let brandLabel = HubTheme.label(brandText, size: 16.5, weight: .bold, rounded: true)
     private let clockLabel = HubTheme.label("--:--", size: 16, weight: .semibold)
     private let dateLabel = HubTheme.label("", size: 10.5, weight: .medium, color: HubTheme.textSecondary)
-    private let batteryGlass = HubGlassPanel(cornerRadius: 16, tint: NSColor(white: 1, alpha: 0.05))
+    private let batteryGlass = HubGlassPanel(cornerRadius: 17, tint: NSColor(white: 1, alpha: 0.07))
     private let batteryIcon = NSImageView()
     private let batteryBolt = NSImageView()
     private let batteryLabel = HubTheme.label("—", size: 12, weight: .medium)
+    private let controlCenterButton = HubPillButton(symbol: "switch.2", title: "", style: .neutral, fontSize: 13)
     private let exitButton = HubPillButton(symbol: "power", title: "Выйти", style: .destructive, fontSize: 12.5)
 
     private var batteryText = "—"
+
+    var controlCenterButtonFrame: NSRect { controlCenterButton.frame }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -90,17 +56,19 @@ final class HubTopBar: HubFlippedView {
         addSubview(burgerButton)
         addSubview(brandIcon)
         addSubview(brandLabel)
-        addSubview(badge)
         addSubview(batteryGlass)
         addSubview(batteryIcon)
         addSubview(batteryBolt)
         addSubview(batteryLabel)
         addSubview(clockLabel)
         addSubview(dateLabel)
+        addSubview(controlCenterButton)
         addSubview(exitButton)
 
+        controlCenterButton.toolTip = "Пункт управления"
         burgerButton.onClick = { [weak self] in self?.onBurger?() }
         exitButton.onClick = { [weak self] in self?.onExit?() }
+        controlCenterButton.onClick = { [weak self] in self?.onControlCenter?() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -152,46 +120,40 @@ final class HubTopBar: HubFlippedView {
         super.layout()
         let h = bounds.height
         let midY = floor(h / 2)
-        let leftMargin: CGFloat = 16
-        let rightMargin: CGFloat = 16
+        let leftMargin: CGFloat = 12
+        let rightMargin: CGFloat = 12
 
-        // Левая группа: бургер, иконка, название, бейдж.
-        burgerButton.frame = NSRect(x: leftMargin, y: midY - 17, width: 34, height: 34)
-        brandIcon.frame = NSRect(x: burgerButton.frame.maxX + 12, y: midY - 14, width: 28, height: 28)
-        let brandFont = HubTheme.font(15.5, .bold, rounded: true)
-        let brandWidth = ceil((Self.brandText as NSString).size(withAttributes: [.font: brandFont]).width) + 4
-        brandLabel.frame = NSRect(x: brandIcon.frame.maxX + 8, y: midY - 12, width: brandWidth, height: 24)
+        // Левая группа: бургер, иконка, название.
+        burgerButton.frame = NSRect(x: leftMargin, y: midY - 18, width: 36, height: 36)
+        brandIcon.frame = NSRect(x: burgerButton.frame.maxX + 10, y: midY - 15, width: 30, height: 30)
+        let brandFont = HubTheme.font(16.5, .bold, rounded: true)
+        let brandWidth = ceil((Self.brandText as NSString).size(withAttributes: [.font: brandFont]).width) + 6
+        brandLabel.frame = NSRect(x: brandIcon.frame.maxX + 9, y: midY - 12, width: brandWidth, height: 24)
 
-        // Правая группа: «Выйти», батарея, часы.
-        let exitW: CGFloat = 98
-        let exitH: CGFloat = 34
+        // Правая группа: «Выйти», батарея, пункт управления, часы.
+        let exitW: CGFloat = 100
+        let exitH: CGFloat = 36
         exitButton.frame = NSRect(x: bounds.width - rightMargin - exitW, y: midY - exitH / 2, width: exitW, height: exitH)
 
-        let batteryW: CGFloat = 78
-        let batteryH: CGFloat = 32
+        let batteryW: CGFloat = 80
+        let batteryH: CGFloat = 34
         let batteryX = exitButton.frame.minX - 10 - batteryW
         batteryGlass.frame = NSRect(x: batteryX, y: midY - batteryH / 2, width: batteryW, height: batteryH)
         batteryGlass.setCornerRadius(batteryH / 2)
-        batteryIcon.frame = NSRect(x: batteryX + 11, y: midY - 10, width: 24, height: 20)
-        batteryBolt.frame = NSRect(x: batteryX + 11 + 6, y: midY - 10 + 5, width: 12, height: 11)
-        batteryLabel.frame = NSRect(x: batteryX + 39, y: midY - 8, width: batteryW - 46, height: 17)
+        batteryIcon.frame = NSRect(x: batteryX + 12, y: midY - 10, width: 24, height: 20)
+        batteryBolt.frame = NSRect(x: batteryX + 12 + 6, y: midY - 10 + 5, width: 12, height: 11)
+        batteryLabel.frame = NSRect(x: batteryX + 41, y: midY - 8, width: batteryW - 48, height: 17)
+
+        // Кнопка собственного «Пункта управления» — слева от батареи.
+        let ccSide: CGFloat = 36
+        let ccX = batteryX - 10 - ccSide
+        controlCenterButton.frame = NSRect(x: ccX, y: midY - ccSide / 2, width: ccSide, height: ccSide)
 
         let clockSize = clockLabel.intrinsicContentSize
         let dateSize = dateLabel.intrinsicContentSize
         let clockW = max(ceil(clockSize.width), ceil(dateSize.width)) + 4
-        let clockX = batteryX - 14 - clockW
+        let clockX = ccX - 16 - clockW
         clockLabel.frame = NSRect(x: clockX, y: midY - 17, width: clockW, height: 21)
         dateLabel.frame = NSRect(x: clockX, y: midY + 4, width: clockW, height: 15)
-
-        // Бейдж показываем, если между брендом и часами есть место.
-        let badgeX = brandLabel.frame.maxX + 10
-        let badgeW = badge.preferredWidth
-        let canShowBadge = badgeX + badgeW + 18 <= clockX
-        badge.isHidden = !canShowBadge
-        if canShowBadge {
-            badge.frame = NSRect(x: badgeX, y: midY - 11, width: badgeW, height: 22)
-        } else {
-            badge.frame = .zero
-        }
     }
 }

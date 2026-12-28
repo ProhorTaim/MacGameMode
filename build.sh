@@ -23,13 +23,14 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.1</string>
-	<key>CFBundleVersion</key><string>2</string>
+	<key>CFBundleShortVersionString</key><string>1.2</string>
+	<key>CFBundleVersion</key><string>3</string>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSSupportsAutomaticTermination</key><false/>
 	<key>NSSupportsSuddenTermination</key><false/>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>MacGameMode управляет адаптером Bluetooth в пункте управления игрового хаба (включение и выключение).</string>
 </dict>
 </plist>
 PLIST
@@ -47,13 +48,14 @@ cat > "$HUB/Contents/Info.plist" <<'PLIST'
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.1</string>
-	<key>CFBundleVersion</key><string>2</string>
+	<key>CFBundleShortVersionString</key><string>1.2</string>
+	<key>CFBundleVersion</key><string>3</string>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSSupportsAutomaticTermination</key><false/>
 	<key>NSSupportsSuddenTermination</key><false/>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>MacGameMode управляет адаптером Bluetooth в пункте управления игрового хаба (включение и выключение).</string>
 </dict>
 </plist>
 PLIST
@@ -98,12 +100,15 @@ HUB_SRC=(
 	Sources/EngineDisplay.swift
 	Sources/EngineHogs.swift
 	Sources/GameLibrary.swift
+	Sources/SystemControls.swift
 	Sources/HubProtocol.swift
 	Sources/Hub/HubTheme.swift
 	Sources/Hub/HubWidgets.swift
 	Sources/Hub/HubTopBar.swift
 	Sources/Hub/HubSidebar.swift
 	Sources/Hub/HubLibraryView.swift
+	Sources/Hub/HubLibraryStyles.swift
+	Sources/Hub/HubControlCenter.swift
 	Sources/Hub/HubSettingsView.swift
 	Sources/Hub/HubLoadingView.swift
 	Sources/Hub/HubRootView.swift
@@ -112,7 +117,7 @@ HUB_SRC=(
 )
 
 echo "→ Сборка игрового хаба GameModeHub.app…"
-swiftc "${COMMON[@]}" "${HUB_SRC[@]}" -framework AppKit -framework QuartzCore -framework GameController -framework IOKit -o "$HUB/Contents/MacOS/GameModeHub"
+swiftc "${COMMON[@]}" "${HUB_SRC[@]}" -framework AppKit -framework QuartzCore -framework GameController -framework IOKit -framework CoreWLAN -framework CoreBluetooth -framework CoreAudio -framework AudioToolbox -o "$HUB/Contents/MacOS/GameModeHub"
 
 echo "→ Сборка GameMode.app…"
 swiftc "${COMMON[@]}" "${APP_SRC[@]}" -framework AppKit -framework Carbon -framework IOKit -framework CoreAudio -framework AudioToolbox -o "$APP/Contents/MacOS/GameMode"

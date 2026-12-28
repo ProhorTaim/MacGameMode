@@ -360,7 +360,7 @@ case "help", "-h", "--help":
     printHelp()
     exit(0)
 case "version", "--version":
-    print("GameMode 1.1")
+    print("GameMode 1.2")
     exit(0)
 default:
     print("Неизвестная команда: \(command)\n")

@@ -1,5 +1,34 @@
 import Foundation
 
+// MARK: - Вид библиотеки игр
+
+enum HubLibraryStyle: String, CaseIterable {
+    case console   // горизонтальная лента крупных иконок в духе PS/Xbox (по умолчанию)
+    case grid      // сетка квадратных карточек
+    case list      // компактный список строками
+
+    static func from(_ raw: String?) -> HubLibraryStyle {
+        guard let raw else { return .console }
+        return HubLibraryStyle(rawValue: raw.lowercased().trimmingCharacters(in: .whitespaces)) ?? .console
+    }
+
+    var title: String {
+        switch self {
+        case .grid: return "Сетка"
+        case .list: return "Список"
+        case .console: return "Консоль"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .grid: return "square.grid.2x2.fill"
+        case .list: return "list.bullet"
+        case .console: return "play.rectangle.on.rectangle.fill"
+        }
+    }
+}
+
 // MARK: - Конфигурация
 
 struct GameModeConfig: Codable {
@@ -14,10 +43,11 @@ struct GameModeConfig: Codable {
     var keepBundleIDs: [String] = []     // приложения, которые не трогаем (bundle id)
     var keepAppNames: [String] = []      // приложения/процессы, которые не трогаем (имя, например "OpenCode")
     var gameFolders: [String] = []       // дополнительные папки с играми для лаунчера (сканируются целиком)
+    var libraryStyle: String = "console" // вид библиотеки в хабе: "console" | "grid" | "list"
 
     enum CodingKeys: String, CodingKey {
         case reopenApps, quitApps, killUIChrome, killBackgroundAgents, killExtensions
-        case preventSleep, displayMode, topHogsCount, keepBundleIDs, keepAppNames, gameFolders
+        case preventSleep, displayMode, topHogsCount, keepBundleIDs, keepAppNames, gameFolders, libraryStyle
     }
 
     init() {}
@@ -36,6 +66,7 @@ struct GameModeConfig: Codable {
         keepBundleIDs = try c.decodeIfPresent([String].self, forKey: .keepBundleIDs) ?? []
         keepAppNames = try c.decodeIfPresent([String].self, forKey: .keepAppNames) ?? []
         gameFolders = try c.decodeIfPresent([String].self, forKey: .gameFolders) ?? []
+        libraryStyle = try c.decodeIfPresent(String.self, forKey: .libraryStyle) ?? "console"
     }
 }
 

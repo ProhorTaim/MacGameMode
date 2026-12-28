@@ -34,6 +34,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     private var lastPad = PadState()
     private var lastFreedMB = -1
     private var lastClosedApps = -1
+    private var libraryStyle: HubLibraryStyle = .console
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -99,7 +100,9 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
         win.isOpaque = true
         win.backgroundColor = .black
         win.hasShadow = false
-        win.level = .floating
+        // Выше невидимого окна MenuBar (уровень 24), иначе физические клики
+        // в верхней полосе экрана перехватывает системная строка меню.
+        win.level = .statusBar
         win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         win.isMovable = false
         win.isMovableByWindowBackground = false
@@ -131,6 +134,9 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     private func startInitialMode() {
         switch options.mode {
         case .hub:
+            let config = engine.loadConfig()
+            libraryStyle = HubLibraryStyle.from(config.libraryStyle)
+            root.setLibraryStyle(libraryStyle, notify: false)
             refreshSettings(focusFirst: false)
             refreshGames()
             presentWindow()
@@ -149,6 +155,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     private func installTimers() {
         let clock = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.updateClock()
+            self?.root.refreshControlCenterIfOpen()
             self?.batteryTick += 1
             if self?.batteryTick ?? 0 >= 5 {
                 self?.batteryTick = 0
@@ -505,6 +512,15 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     func hubSetToggle(key: String, value: Bool) {
         guard options.mode == .hub else { return }
         send(PlayCommand(action: "setting", path: key, value: value ? "1" : "0"))
+    }
+
+    func hubSetSetting(key: String, value: String) {
+        guard options.mode == .hub else { return }
+        if key == "libraryStyle" {
+            let style = HubLibraryStyle.from(value)
+            libraryStyle = style
+            send(PlayCommand(action: "setting", path: key, value: style.rawValue))
+        }
     }
 
     func hubPageChanged(_ section: HubSection) {

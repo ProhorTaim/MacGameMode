@@ -147,7 +147,10 @@ final class HubLoadingView: HubFlippedView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// Скрытый экран загрузки не должен перехватывать клики: проверяем isHidden/alpha,
+    /// иначе полноэкранный оверлей «съедает» mouseUp у кнопок под ним.
     override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, alphaValue > 0.01 else { return nil }
         let local = convert(point, from: superview)
         return bounds.contains(local) ? self : nil
     }

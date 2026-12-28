@@ -745,6 +745,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             engine.saveConfig(config)
             if on { beginSleepAssertion() } else { endSleepAssertion() }
             engine.log("хаб: не давать Mac засыпать → \(on ? "да" : "нет")")
+        case "libraryStyle":
+            let raw = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard let style = HubLibraryStyle(rawValue: raw) else { return }
+            guard config.libraryStyle != style.rawValue else { return }
+            config.libraryStyle = style.rawValue
+            engine.saveConfig(config)
+            engine.log("хаб: вид библиотеки → \(style.title.lowercased())")
         default:
             break
         }

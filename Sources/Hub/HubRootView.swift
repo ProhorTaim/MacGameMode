@@ -21,6 +21,7 @@ protocol HubRootDelegate: AnyObject {
     func hubExitMode()
     func hubSelectResolution(_ spec: String)
     func hubSetToggle(key: String, value: Bool)
+    func hubSetSetting(key: String, value: String)
     func hubPageChanged(_ section: HubSection)
 }
 
@@ -89,6 +90,8 @@ final class HubRootView: HubFlippedView {
     let settingsView = HubSettingsView()
     let loadingView = HubLoadingView()
     let toastView = HubToastView()
+    private let dismissLayer = HubDismissLayer()
+    private let controlCenterPanel = HubControlCenterPanel()
 
     private(set) var section: HubSection = .library
     private(set) var sidebarCollapsed = false
@@ -115,22 +118,32 @@ final class HubRootView: HubFlippedView {
         addSubview(sidebar)
         addSubview(libraryView)
         addSubview(settingsView)
+        addSubview(dismissLayer)
+        addSubview(controlCenterPanel)
         addSubview(loadingView)
         addSubview(toastView)
 
         loadingView.isHidden = true
         loadingView.alphaValue = 0
         settingsView.isHidden = true
+        dismissLayer.isHidden = true
+        controlCenterPanel.isHidden = true
 
         topBar.onBurger = { [weak self] in self?.toggleSidebar() }
         topBar.onExit = { [weak self] in self?.delegate?.hubExitMode() }
+        topBar.onControlCenter = { [weak self] in self?.toggleControlCenter() }
         sidebar.onSelect = { [weak self] section in self?.show(section: section) }
         sidebar.onExit = { [weak self] in self?.delegate?.hubExitMode() }
         libraryView.onLaunch = { [weak self] entry in self?.launchFromLibrary(entry) }
         libraryView.onRefresh = { [weak self] in self?.delegate?.hubRefreshGames() }
         libraryView.onBrowse = { [weak self] in self?.delegate?.hubBrowseGame() }
+        libraryView.onStyleChange = { [weak self] style in
+            self?.delegate?.hubSetSetting(key: "libraryStyle", value: style.rawValue)
+        }
         settingsView.onSelectResolution = { [weak self] spec in self?.delegate?.hubSelectResolution(spec) }
         settingsView.onToggle = { [weak self] key, value in self?.delegate?.hubSetToggle(key: key, value: value) }
+        dismissLayer.onDismiss = { [weak self] in self?.closeControlCenter() }
+        controlCenterPanel.onFeedback = { [weak self] message in self?.showToast(message: message) }
 
         sidebar.setSelected(.library)
     }
@@ -159,6 +172,40 @@ final class HubRootView: HubFlippedView {
         needsLayout = true
     }
 
+    // MARK: Пункт управления (яркость, громкость, Wi‑Fi, Bluetooth)
+
+    private func toggleControlCenter() {
+        if controlCenterPanel.isHidden { openControlCenter() } else { closeControlCenter() }
+    }
+
+    private func openControlCenter() {
+        guard loadingMode == .hidden else { return }
+        hideToast()
+        controlCenterPanel.refreshAll()
+        dismissLayer.isHidden = false
+        controlCenterPanel.isHidden = false
+        // Пересчитываем только панель, не трогая раскладку библиотеки:
+        // иначе открытие пункта управления перестраивало карточки и сдвигало скроллбар.
+        layoutControlCenter()
+        controlCenterPanel.needsLayout = true
+    }
+
+    private func closeControlCenter() {
+        guard !controlCenterPanel.isHidden else { return }
+        controlCenterPanel.isHidden = true
+        dismissLayer.isHidden = true
+    }
+
+    /// Периодическое обновление значений, пока панель открыта (не мешает перетаскиванию ползунков).
+    func refreshControlCenterIfOpen() {
+        guard !controlCenterPanel.isHidden, NSEvent.pressedMouseButtons == 0 else { return }
+        controlCenterPanel.refreshValues()
+    }
+
+    func setLibraryStyle(_ style: HubLibraryStyle, notify: Bool) {
+        libraryView.setStyle(style, notify: notify)
+    }
+
     private func launchFromLibrary(_ entry: GameEntry) {
         guard loadingMode == .hidden else { return }
         showLoadingForGame(entry)
@@ -168,6 +215,7 @@ final class HubRootView: HubFlippedView {
     // MARK: Экран загрузки
 
     func showLoadingForGame(_ entry: GameEntry) {
+        closeControlCenter()
         loadingView.showGame(name: entry.name, path: entry.path)
         loadingMode = .game
         hideToast()
@@ -176,6 +224,7 @@ final class HubRootView: HubFlippedView {
     }
 
     func showLoadingForGame(name: String, path: String) {
+        closeControlCenter()
         loadingView.showGame(name: name, path: path)
         loadingMode = .game
         hideToast()
@@ -186,6 +235,7 @@ final class HubRootView: HubFlippedView {
     /// Уведомление от агента: показать/обновить экран загрузки, не сбрасывая его,
     /// если хаб уже показывает загрузку (например, при смене игры во время входа).
     func showExternalLoading(name: String, path: String) {
+        closeControlCenter()
         switch loadingMode {
         case .loadingOnly:
             loadingView.showGame(name: name, path: path)
@@ -199,6 +249,7 @@ final class HubRootView: HubFlippedView {
     }
 
     func beginInLoadingOnlyMode(name: String, path: String) {
+        closeControlCenter()
         loadingView.showGame(name: name, path: path)
         loadingMode = .loadingOnly
         loadingView.isHidden = false
@@ -208,6 +259,7 @@ final class HubRootView: HubFlippedView {
 
     func showShutdown() {
         guard loadingMode != .shutdown else { return }
+        closeControlCenter()
         loadingView.showShutdown()
         loadingMode = .shutdown
         topBar.setExitEnabled(false)
@@ -238,6 +290,7 @@ final class HubRootView: HubFlippedView {
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             loadingView.isHidden = true
             loadingView.alphaValue = 0
+            loadingView.frame = .zero
             completion?()
             return
         }
@@ -249,6 +302,7 @@ final class HubRootView: HubFlippedView {
             guard let self else { return }
             self.loadingView.isHidden = true
             self.loadingView.alphaValue = 0
+            self.loadingView.frame = .zero
             completion?()
         })
     }
@@ -314,6 +368,10 @@ final class HubRootView: HubFlippedView {
 
     func handle(_ action: HubAction) {
         guard loadingMode == .hidden else { return }
+        if !controlCenterPanel.isHidden {
+            if action == .back { closeControlCenter() }
+            return
+        }
         if action == .toggleSection {
             show(section: section == .library ? .settings : .library)
             return
@@ -355,29 +413,38 @@ final class HubRootView: HubFlippedView {
 
     // MARK: Раскладка
 
-    private func layoutPages() {
-        let w = bounds.width
-        let h = bounds.height
-        topBar.frame = NSRect(x: 0, y: 0, width: w, height: 58)
-        background.frame = bounds
+    private func pageFrame(for bounds: NSRect) -> (sidebar: NSRect, page: NSRect, sideW: CGFloat) {
+        let sideW = bounds.width < 1100 ? HubLayout.sidebarWidthCompact : HubLayout.sidebarWidthWide
+        let bodyTop = HubLayout.topBarHeight
+        let bodyH = max(0, bounds.height - bodyTop - HubLayout.margin)
+        let sidebarRect = NSRect(x: HubLayout.margin, y: bodyTop, width: sideW, height: bodyH)
+        let contentX = HubLayout.margin + (sidebarCollapsed ? 0 : sideW + HubLayout.gap)
+        let contentW = max(0, bounds.width - contentX - HubLayout.margin)
+        let pageRect = NSRect(x: contentX, y: bodyTop, width: contentW, height: bodyH)
+        return (sidebarRect, pageRect, sideW)
+    }
 
-        let bodyTop: CGFloat = 62
-        let margin: CGFloat = 14
-        let bodyH = max(0, h - bodyTop - margin)
-        var contentX: CGFloat = margin
-        if !sidebarCollapsed {
-            let sideW: CGFloat = w < 1100 ? 196 : 228
-            sidebar.frame = NSRect(x: margin, y: bodyTop, width: sideW, height: bodyH)
-            sidebar.isHidden = false
-            contentX = margin + sideW + 14
-        } else {
-            sidebar.isHidden = true
-        }
-        let contentW = max(0, w - contentX - margin)
-        let pageFrame = NSRect(x: contentX, y: bodyTop, width: contentW, height: bodyH)
-        libraryView.frame = pageFrame
-        settingsView.frame = pageFrame
+    private func layoutPages() {
+        topBar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: HubLayout.topBarHeight)
+        background.frame = bounds
+        let frames = pageFrame(for: bounds)
+        sidebar.frame = frames.sidebar
+        sidebar.isHidden = sidebarCollapsed
+        libraryView.frame = frames.page
+        settingsView.frame = frames.page
         layoutSubtreeIfNeeded()
+    }
+
+    private func layoutControlCenter() {
+        guard !controlCenterPanel.isHidden else { return }
+        let w = bounds.width
+        let anchor = convert(topBar.controlCenterButtonFrame, from: topBar)
+        let panelW = HubControlCenterPanel.preferredWidth
+        let panelH = HubControlCenterPanel.preferredHeight
+        let maxX = max(HubLayout.margin, w - HubLayout.margin - panelW)
+        let panelX = min(max(HubLayout.margin, anchor.midX - panelW / 2), maxX)
+        controlCenterPanel.frame = NSRect(x: floor(panelX), y: HubLayout.topBarHeight + 6, width: panelW, height: panelH)
+        controlCenterPanel.needsLayout = true
     }
 
     private func layoutLoading() {
@@ -388,25 +455,19 @@ final class HubRootView: HubFlippedView {
     override func layout() {
         super.layout()
         background.frame = bounds
-        topBar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 58)
-
         let w = bounds.width
         let h = bounds.height
-        let bodyTop: CGFloat = 62
-        let margin: CGFloat = 14
-        let bodyH = max(0, h - bodyTop - margin)
-        var contentX: CGFloat = margin
-        if !sidebarCollapsed {
-            let sideW: CGFloat = w < 1100 ? 196 : 228
-            sidebar.frame = NSRect(x: margin, y: bodyTop, width: sideW, height: bodyH)
-            contentX = margin + sideW + 14
-        }
-        let contentW = max(0, w - contentX - margin)
-        let pageFrame = NSRect(x: contentX, y: bodyTop, width: contentW, height: bodyH)
+        topBar.frame = NSRect(x: 0, y: 0, width: w, height: HubLayout.topBarHeight)
+
+        let frames = pageFrame(for: bounds)
+        sidebar.frame = frames.sidebar
+        let pageFrame = frames.page
         if libraryView.frame != pageFrame { libraryView.frame = pageFrame } else { libraryView.needsLayout = true }
         if settingsView.frame != pageFrame { settingsView.frame = pageFrame } else { settingsView.needsLayout = true }
 
-        loadingView.frame = bounds
+        loadingView.frame = loadingView.isHidden ? .zero : bounds
+        dismissLayer.frame = bounds
+        layoutControlCenter()
 
         let display = displayTextFull()
         if display != lastDisplayText {
