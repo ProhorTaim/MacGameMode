@@ -360,7 +360,10 @@ case "help", "-h", "--help":
     printHelp()
     exit(0)
 case "version", "--version":
-    print("GameMode 1.2")
+    let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+    let bundlePath = exe.deletingLastPathComponent().deletingLastPathComponent().path
+    let version = Bundle(path: bundlePath)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2.3"
+    print("GameMode \(version)")
     exit(0)
 default:
     print("Неизвестная команда: \(command)\n")

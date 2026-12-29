@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="${VERSION:-1.2.2}"
+VERSION="${VERSION:-1.2.3}"
 ARCH="${ARCH:-$(uname -m)}"
 DMG="dist/GameMode-${VERSION}-${ARCH}.dmg"
 ZIP="dist/GameMode-${VERSION}-${ARCH}.zip"

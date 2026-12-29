@@ -6,7 +6,7 @@
 
 **MacGameMode** — утилита для macOS, превращающая Mac в подобие игровой консоли: закрывает обычные приложения, прячет Dock/меню-бар/UI-агентов, переводит главный дисплей в лёгкий режим и открывает полноэкранный игровой хаб. Выход — `⌃⌥⌘G`, кнопка в хабе/HUD или `gamemode off`; после выхода система возвращается в исходное состояние.
 
-- Репозиторий: `github.com/ProhorTaim/MacGameMode`, основная ветка `main`, текущая версия в коде — `1.2.2` (тег `v1.2.2`).
+- Репозиторий: `github.com/ProhorTaim/MacGameMode`, основная ветка `main`, текущая версия в коде — `1.2.3` (тег `v1.2.3`).
 - Продукт ставится в `~/Applications/GameMode.app`, CLI — симлинк `~/.local/bin/gamemode` на `GameMode.app/Contents/MacOS/gamemode-cli`.
 - Внутренние имена (`GameMode.app`, `GameModeHub.app`, bundle id `local.gamemode.agent` / `local.gamemode.hub`, CLI `gamemode`, каталог поддержки `~/Library/Application Support/GameMode`) не переименовывать: на них завязаны TCC-разрешения, LaunchServices и совместимость.
 - Нет root, нет SIP-выключения, нет SwiftPM/внешних зависимостей: только `swiftc`, системные фреймворки и shell-скрипты.
@@ -21,7 +21,7 @@
 ./tools/test-package.sh     # проверить .dmg и .zip
 ```
 
-Переменные сборки: `VERSION` (по умолчанию `1.2.2`), `BUILD_NUMBER` (по умолчанию `3`), `ARCH` (`arm64` или `x86_64`; по умолчанию `uname -m`). Цель компиляции — `<ARCH>-apple-macos13.0`, режим `-swift-version 5`.
+Переменные сборки: `VERSION` (по умолчанию `1.2.3`), `BUILD_NUMBER` (по умолчанию `3`), `ARCH` (`arm64` или `x86_64`; по умолчанию `uname -m`). Цель компиляции — `<ARCH>-apple-macos13.0`, режим `-swift-version 5`.
 
 Проверка состояния без входа в режим:
 
@@ -91,7 +91,7 @@ Watchdog агента (`AppDelegate.onTick`, `EngineRestore.enforceFrozen`): р�
 - `install.sh` вызывает `build.sh`, копирует `dist/GameMode.app` в `~/Applications/GameMode.app`, делает симлинк `~/.local/bin/gamemode → ~/Applications/GameMode.app/Contents/MacOS/gamemode-cli` и добавляет `~/.local/bin` в PATH в `~/.zprofile`.
 - `tools/package.sh` создаёт `.dmg` и `.zip` в `dist/` из `dist/GameMode.app`; `tools/test-build.sh` проверяет версии в `Info.plist`, наличие/исполняемость бинарников, архитектуру через `lipo`, иконки; `tools/test-package.sh` проверяет архивы. Если меняете структуру бандла или версию — синхронизируйте эти скрипты.
 - CI (`.github/workflows/ci.yml`): на push в `main` и теги `v*`, PR в `main`, ручной запуск. Джоба `build` идёт на `macos-15-intel`, переключает Xcode на `Xcode_26.3` (macOS 26 SDK), собирает `arm64` и `x86_64`, прогоняет `test-build`, `package`, `test-package`, загружает `.dmg`/`.zip` артефактами. На теге `v*` джоба `release` создаёт/обновляет GitHub Release через `gh` (`GITHUB_TOKEN`).
-- **Версия задаётся в нескольких местах:** значения по умолчанию `VERSION` в `build.sh`, `tools/package.sh`, `tools/test-build.sh`, `tools/test-package.sh`, fallback `VERSION="1.2.1"` в CI (при сборке по тегу версия берётся из имени тега), а также `gamemode version` (`Sources/CLI/main.swift` печатает `GameMode 1.2`). При бампе версии обновите всё сразу и проверьте `README`/тег. CI для тега берёт версию из имени тега (`vX.Y.Z` без `v`).
+- **Версия задаётся в нескольких местах:** значения по умолчанию `VERSION` в `build.sh`, `tools/package.sh`, `tools/test-build.sh`, `tools/test-package.sh`, fallback `VERSION="1.2.1"` в CI (при сборке по тегу версия берётся из имени тега), а также `gamemode version` (`Sources/CLI/main.swift` читает `CFBundleShortVersionString` из `Info.plist` бандла, запасное значение — `1.2.3`). При бампе версии обновите всё сразу и проверьте `README`/тег. CI для тега берёт версию из имени тега (`vX.Y.Z` без `v`).
 - В локальном окружении может не быть `gh` CLI; пуш и релиз выполняются через настроенные пользователем credentials или CI. Не коммитьте `dist/`, `.build/`, `.DS_Store`, `*.swp` (они в `.gitignore`).
 
 ## Инварианты и правила безопасности

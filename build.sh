@@ -6,7 +6,7 @@ APP="dist/GameMode.app"
 HUB="$APP/Contents/Helpers/GameModeHub.app"
 ARCH="${ARCH:-$(uname -m)}"
 TARGET="${ARCH}-apple-macos13.0"
-VERSION="${VERSION:-1.2.2}"
+VERSION="${VERSION:-1.2.3}"
 BUILD_NUMBER="${BUILD_NUMBER:-3}"
 
 if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
