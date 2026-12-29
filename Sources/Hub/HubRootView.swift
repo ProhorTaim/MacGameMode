@@ -114,10 +114,12 @@ final class HubRootView: HubFlippedView {
         wantsLayer = true
 
         addSubview(background)
-        addSubview(topBar)
-        addSubview(sidebar)
+        // Библиотека лежит под сайдбаром и шапкой: её контент — единое целое
+        // на всё окно, а стекло сайдбара и верхняя панель перекрывают его.
         addSubview(libraryView)
         addSubview(settingsView)
+        addSubview(sidebar)
+        addSubview(topBar)
         addSubview(dismissLayer)
         addSubview(controlCenterPanel)
         addSubview(loadingView)
@@ -413,7 +415,7 @@ final class HubRootView: HubFlippedView {
 
     // MARK: Раскладка
 
-    private func pageFrame(for bounds: NSRect) -> (sidebar: NSRect, page: NSRect, sideW: CGFloat) {
+    private func pageFrame(for bounds: NSRect) -> (sidebar: NSRect, page: NSRect, sideW: CGFloat, contentX: CGFloat) {
         let sideW = bounds.width < 1100 ? HubLayout.sidebarWidthCompact : HubLayout.sidebarWidthWide
         let bodyTop = HubLayout.topBarHeight
         let bodyH = max(0, bounds.height - bodyTop - HubLayout.margin)
@@ -421,7 +423,7 @@ final class HubRootView: HubFlippedView {
         let contentX = HubLayout.margin + (sidebarCollapsed ? 0 : sideW + HubLayout.gap)
         let contentW = max(0, bounds.width - contentX - HubLayout.margin)
         let pageRect = NSRect(x: contentX, y: bodyTop, width: contentW, height: bodyH)
-        return (sidebarRect, pageRect, sideW)
+        return (sidebarRect, pageRect, sideW, contentX)
     }
 
     private func layoutPages() {
@@ -430,7 +432,8 @@ final class HubRootView: HubFlippedView {
         let frames = pageFrame(for: bounds)
         sidebar.frame = frames.sidebar
         sidebar.isHidden = sidebarCollapsed
-        libraryView.frame = frames.page
+        libraryView.frame = bounds
+        libraryView.contentLeft = frames.contentX
         settingsView.frame = frames.page
         layoutSubtreeIfNeeded()
     }
@@ -461,8 +464,14 @@ final class HubRootView: HubFlippedView {
 
         let frames = pageFrame(for: bounds)
         sidebar.frame = frames.sidebar
+        sidebar.isHidden = sidebarCollapsed
+        if libraryView.frame != bounds {
+            libraryView.frame = bounds
+        } else {
+            libraryView.needsLayout = true
+        }
+        libraryView.contentLeft = frames.contentX
         let pageFrame = frames.page
-        if libraryView.frame != pageFrame { libraryView.frame = pageFrame } else { libraryView.needsLayout = true }
         if settingsView.frame != pageFrame { settingsView.frame = pageFrame } else { settingsView.needsLayout = true }
 
         loadingView.frame = loadingView.isHidden ? .zero : bounds

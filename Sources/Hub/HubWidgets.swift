@@ -322,6 +322,9 @@ final class HubRadioIndicator: HubFlippedView {
 
 /// Клип-вью, который жёстко фиксирует горизонтальный сдвиг: даже если документ
 /// случайно окажется шире области, горизонтальной прокрутки не возникнет.
+/// Fade-края ставятся не сюда, а на неподвижную обёртку вокруг NSScrollView
+/// (`scrollHost` в `HubLibraryView`): слой clip-вью прокручивается вместе с
+/// контентом, и маска «уезжала» бы со скроллом.
 final class HubClipView: NSClipView {
     override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
         var rect = super.constrainBoundsRect(proposedBounds)

@@ -11,14 +11,23 @@ class HubLibraryCollection: HubFlippedView {
     var selectedIndex = 0
     var columns = 1
 
-    /// Карточки выровнены по левому краю страницы (без лишнего внутреннего отступа).
+    /// Карточки выровнены по левому краю контентной области (правее сайдбара).
     var insetX: CGFloat = 0
     var insetY: CGFloat = 0
+    /// Левый отступ контента (ширина сайдбара + зазор): библиотека единая,
+    /// но карточки не заезжают под стекло сайдбара.
+    var contentLeft: CGFloat = 0
+    /// Верхний и нижний отступы документа: дают место fade-краям у шапки и низа окна.
+    var contentTop: CGFloat = 0
+    var contentBottom: CGFloat = 0
+    /// Безопасная зона видимости для прокрутки к выбранной карточке (в координатах окна).
+    var safeTop: CGFloat = 0
+    var safeBottom: CGFloat = 0
     /// Правый желоб под вертикальный скроллбар: карточки и шапка заканчиваются до него.
     var trailingGutter: CGFloat = HubLayout.libraryGutter
 
     func availableWidth(for width: CGFloat) -> CGFloat {
-        max(100, width - trailingGutter)
+        max(100, width - contentLeft - trailingGutter)
     }
 
     func setItems(_ items: [HubGameItem], selected: Int) {
@@ -41,8 +50,30 @@ class HubLibraryCollection: HubFlippedView {
             applySelection()
             if notify { onSelect?(selectedIndex) }
         }
-        if scroll, let target = cell(at: selectedIndex) {
-            _ = target.scrollToVisible(target.bounds)
+        if scroll { reveal(selectedIndex) }
+    }
+
+    /// Прокручивает документ так, чтобы выбранная карточка целиком оказалась
+    /// в безопасной зоне (ниже шапки и выше нижнего fade-края).
+    private func reveal(_ index: Int) {
+        guard let target = cell(at: index), let scroll = enclosingScrollView else { return }
+        let clip = scroll.contentView
+        let viewportH = clip.bounds.height
+        guard viewportH > 1 else { return }
+        let top = max(0, safeTop)
+        let bottom = max(0, safeBottom)
+        let cellRect = target.frame
+        var offset = clip.bounds.origin.y
+        if cellRect.minY < offset + top {
+            offset = cellRect.minY - top
+        } else if cellRect.maxY > offset + viewportH - bottom {
+            offset = cellRect.maxY - (viewportH - bottom)
+        }
+        let maxOffset = max(0, frame.height - viewportH)
+        offset = max(0, min(offset, maxOffset))
+        if abs(offset - clip.bounds.origin.y) > 0.5 {
+            clip.scroll(to: NSPoint(x: 0, y: floor(offset)))
+            scroll.reflectScrolledClipView(clip)
         }
     }
 
@@ -107,12 +138,6 @@ final class HubGameListRow: HubControl {
 
         iconView.image = icon
         iconView.imageScaling = .scaleProportionallyUpOrDown
-        iconView.wantsLayer = true
-        iconView.layer?.shadowColor = NSColor.black.cgColor
-        iconView.layer?.shadowOpacity = 0.30
-        iconView.layer?.shadowRadius = 9
-        iconView.layer?.shadowOffset = CGSize(width: 0, height: -4)
-        iconView.layer?.masksToBounds = false
         addSubview(iconView)
 
         nameLabel.stringValue = entry.name
@@ -240,14 +265,14 @@ final class HubLibraryList: HubLibraryCollection {
     override func relayout(width: CGFloat, height: CGFloat) {
         let avail = availableWidth(for: width)
         let count = rows.count
-        let contentH = insetY + CGFloat(count) * rowHeight + CGFloat(max(0, count - 1)) * gap + insetY + 10
+        let contentH = contentTop + CGFloat(count) * rowHeight + CGFloat(max(0, count - 1)) * gap + contentBottom
         let newSize = NSSize(width: max(10, width), height: max(contentH, 10))
         if abs(frame.width - newSize.width) > 0.5 || abs(frame.height - newSize.height) > 0.5 {
             setFrameSize(newSize)
         }
         for (i, row) in rows.enumerated() {
-            let y = insetY + CGFloat(i) * (rowHeight + gap)
-            row.frame = NSRect(x: insetX, y: floor(y), width: floor(avail), height: rowHeight)
+            let y = contentTop + CGFloat(i) * (rowHeight + gap)
+            row.frame = NSRect(x: contentLeft + insetX, y: floor(y), width: floor(avail), height: rowHeight)
         }
     }
 }
@@ -256,7 +281,6 @@ final class HubLibraryList: HubLibraryCollection {
 
 final class HubConsoleTile: HubControl {
     let entry: GameEntry
-    private let glass = HubGlassPanel(cornerRadius: 36, tint: NSColor(hex: 0x1A2450, alpha: 0.22), interactive: true)
     private let iconView = NSImageView()
     private var selectedAmount: CGFloat = 0
     private var hoverAmount: CGFloat = 0
@@ -266,16 +290,13 @@ final class HubConsoleTile: HubControl {
         super.init(frame: .zero)
         wantsLayer = true
 
-        glass.autoresizingMask = []
-        addSubview(glass)
-
+        // В «Консоли» нет никаких контейнеров и рамок: только сама иконка,
+        // целиком вписанная в квадрат плитки. Выделение — масштабом (выбранная
+        // заметно крупнее). Слой/тень на NSImageView здесь не используем: на
+        // macOS 27 layer-backed NSImageView с тенью может рисовать одну тень
+        // без самой иконки.
         iconView.image = icon
         iconView.imageScaling = .scaleProportionallyUpOrDown
-        iconView.wantsLayer = true
-        iconView.layer?.shadowColor = NSColor.black.cgColor
-        iconView.layer?.shadowOpacity = 0.34
-        iconView.layer?.shadowOffset = CGSize(width: 0, height: -6)
-        iconView.layer?.masksToBounds = false
         addSubview(iconView)
 
         toolTip = entry.name
@@ -284,36 +305,15 @@ final class HubConsoleTile: HubControl {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// progress: 0 — обычная плитка, 1 — выбранная (крупнее и ярче).
+    /// progress: 0 — обычная иконка, 1 — выбранная (крупнее).
     func apply(progress: CGFloat) {
         selectedAmount = max(0, min(1, progress))
-        let p = selectedAmount
-        let h = hoverAmount
-        alphaValue = 0.74 + 0.26 * p + 0.06 * h * (1 - p)
-        let tint: NSColor
-        if p > 0.01 {
-            tint = NSColor(hex: 0x2F6BFF, alpha: 0.14 + 0.24 * p + 0.05 * h)
-        } else {
-            tint = NSColor(hex: 0x1A2450, alpha: 0.20 + 0.10 * h)
-        }
-        glass.setTint(tint)
-        let intensity = 0.62 + 0.22 * h + 0.38 * p
-        glass.setHighlight(accent: p > 0.01 ? HubTheme.blue : nil,
-                           intensity: min(1.15, intensity),
-                           accentStrength: p)
-        iconView.layer?.shadowOpacity = Float(0.30 + 0.28 * p)
-        iconView.layer?.shadowRadius = 9 + 11 * p
-        iconView.layer?.shadowOffset = CGSize(width: 0, height: -(4 + 4 * p))
-        needsLayout = true
+        alphaValue = 1
     }
 
     override func layout() {
         super.layout()
-        let side = min(bounds.width, bounds.height)
-        glass.frame = bounds
-        glass.setCornerRadius(side * 0.235)
-        let pad = floor(side * 0.085)
-        iconView.frame = bounds.insetBy(dx: pad, dy: pad)
+        iconView.frame = bounds
     }
 
     override func updateHover() {
@@ -349,6 +349,9 @@ final class HubLibraryConsole: HubLibraryCollection {
     private var tileStep: CGFloat = 170
     private var blockTop: CGFloat = 80
     private var compactMode = false
+    /// Верхний отступ под шапку (contentLeft наследуется от HubLibraryCollection).
+    var topInset: CGFloat = 0
+    private var centerX: CGFloat = 0
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -494,14 +497,17 @@ final class HubLibraryConsole: HubLibraryCollection {
     }
 
     private func recomputeMetrics() {
-        let h = bounds.height
-        compactMode = h < 540
-        tileSelected = HubTheme.clamp(floor(h * (compactMode ? 0.30 : 0.30)), compactMode ? 132 : 168, 250)
-        tileBase = max(88, floor(tileSelected / 1.42))
-        let gap = floor(tileBase * (compactMode ? 0.14 : 0.15))
+        let contentH = max(1, bounds.height - topInset)
+        compactMode = contentH < 540
+        // Иконки без контейнеров: выбранная занимает до ~36% высоты области,
+        // соседние — примерно в 1.38 раза меньше. На 960×600 это ~172 pt.
+        tileSelected = HubTheme.clamp(floor(contentH * (compactMode ? 0.36 : 0.34)),
+                                      compactMode ? 164 : 200, 292)
+        tileBase = max(96, floor(tileSelected / 1.38))
+        let gap = floor(tileBase * (compactMode ? 0.13 : 0.14))
         tileStep = (tileSelected + tileBase) / 2 + gap
 
-        let infoGap: CGFloat = compactMode ? 16 : 28
+        let infoGap: CGFloat = compactMode ? 14 : 26
         let titleH: CGFloat = compactMode ? 58 : 78
         let pathH: CGFloat = compactMode ? 16 : 19
         let pathGap: CGFloat = compactMode ? 10 : 18
@@ -510,14 +516,17 @@ final class HubLibraryConsole: HubLibraryCollection {
         let hintH: CGFloat = compactMode ? 14 : 16
         let infoH = titleH + 3 + pathH + pathGap + buttonH + hintGap + hintH
         let total = tileSelected + infoGap + infoH
-        blockTop = max(8, floor((h - total) / 2) - (compactMode ? 0 : 4))
+        blockTop = topInset + max(8, floor((contentH - total) / 2) - (compactMode ? 0 : 4))
+
+        let contentRight = max(contentLeft + 120, bounds.width - HubLayout.libraryGutter)
+        centerX = contentLeft + (contentRight - contentLeft) / 2
     }
 
     private func layoutHero() {
-        let w = bounds.width
-        let h = bounds.height
-        let cx = floor(w / 2)
-        let infoGap: CGFloat = compactMode ? 16 : 28
+        let contentRight = max(contentLeft + 120, bounds.width - HubLayout.libraryGutter)
+        let contentW = max(120, contentRight - contentLeft)
+        let cx = floor(centerX)
+        let infoGap: CGFloat = compactMode ? 14 : 26
         let titleH: CGFloat = compactMode ? 58 : 78
         let pathH: CGFloat = compactMode ? 16 : 19
         let pathGap: CGFloat = compactMode ? 10 : 18
@@ -525,28 +534,27 @@ final class HubLibraryConsole: HubLibraryCollection {
         let hintGap: CGFloat = compactMode ? 6 : 10
         let hintH: CGFloat = compactMode ? 14 : 16
         let buttonW: CGFloat = compactMode ? 164 : 196
-        let maxTextW = min(w - 40, 760)
+        let maxTextW = min(contentW - 40, 760)
+        let textX = floor(cx - maxTextW / 2)
 
         let titleY = blockTop + tileSelected + infoGap
         titleLabel.font = HubTheme.font(compactMode ? 23 : 32, .bold, rounded: true)
-        titleLabel.frame = NSRect(x: floor((w - maxTextW) / 2), y: titleY, width: maxTextW, height: titleH)
+        titleLabel.frame = NSRect(x: textX, y: titleY, width: maxTextW, height: titleH)
 
         let pathY = titleY + titleH + 3
         pathLabel.font = HubTheme.font(compactMode ? 11 : 12.5, .medium)
-        pathLabel.frame = NSRect(x: floor((w - maxTextW) / 2), y: pathY, width: maxTextW, height: pathH)
+        pathLabel.frame = NSRect(x: textX, y: pathY, width: maxTextW, height: pathH)
 
         let buttonY = pathY + pathH + pathGap
         playButton.frame = NSRect(x: floor(cx - buttonW / 2), y: buttonY, width: buttonW, height: buttonH)
 
         let hintY = buttonY + buttonH + hintGap
-        hintLabel.frame = NSRect(x: 20, y: hintY, width: max(0, w - 40), height: hintH)
-        _ = h
+        hintLabel.frame = NSRect(x: contentLeft + 20, y: hintY, width: max(0, contentW - 40), height: hintH)
     }
 
     private func layoutTiles() {
         guard metricsValid else { return }
-        let w = bounds.width
-        let cx = w / 2
+        let cx = centerX
         for (i, tile) in tiles.enumerated() {
             let d = CGFloat(i) - scrollPos
             let progress = max(0, min(1, 1 - abs(d)))
