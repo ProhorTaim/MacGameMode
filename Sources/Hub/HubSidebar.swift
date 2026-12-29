@@ -129,6 +129,7 @@ final class HubSidebar: HubFlippedView {
     private let statDisplay = HubTheme.label("—", size: 11.5, weight: .medium, color: HubTheme.textSecondary)
     private let hints = HubLabelField(wrappingLabelWithString: "")
     private let exitButton = HubPillButton(symbol: "power", title: "Выйти из режима", style: .destructive, fontSize: 12)
+    private var closedAppsCount = 0
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -194,11 +195,24 @@ final class HubSidebar: HubFlippedView {
         }
         let freedText = freedMB > 0 ? freed : "Память освобождается…"
         if statFreed.stringValue != freedText { statFreed.stringValue = freedText }
-        let closedText = "Закрыто приложений: \(closedApps)"
-        if statClosed.stringValue != closedText { statClosed.stringValue = closedText }
+        closedAppsCount = closedApps
+        updateClosedText(availableWidth: statClosed.bounds.width)
         let displayValue = "Экран: \(displayText)"
         if statDisplay.stringValue != displayValue { statDisplay.stringValue = displayValue }
         libraryItem.setBadge(gamesCount > 0 ? "\(gamesCount)" : "")
+    }
+
+    /// На узкой панели (960×600) полная подпись не помещается — сокращаем её,
+    /// чтобы число закрытых приложений всегда оставалось видимым.
+    private func updateClosedText(availableWidth: CGFloat) {
+        let full = "Закрыто приложений: \(closedAppsCount)"
+        let short = "Закрыто: \(closedAppsCount)"
+        let font = HubTheme.font(11.5, .medium)
+        let fullW = ceil((full as NSString).size(withAttributes: [.font: font]).width)
+        // Запас на внутренние поля NSTextField, иначе последний символ обрезается.
+        let text = availableWidth > 0 && fullW + 6 > availableWidth ? short : full
+        if statClosed.stringValue != text { statClosed.stringValue = text }
+        statClosed.toolTip = full
     }
 
     override func layout() {
@@ -224,6 +238,7 @@ final class HubSidebar: HubFlippedView {
             label.frame = NSRect(x: statTextX, y: y + 4, width: statTextW, height: 17)
             y += rowH
         }
+        updateClosedText(availableWidth: statTextW)
 
         let exitH: CGFloat = 36
         let exitY = h - 10 - exitH

@@ -32,10 +32,10 @@ final class HubGameCard: HubControl {
     let entry: GameEntry
     var onPlay: (() -> Void)?
     private let glass = HubGlassPanel(cornerRadius: 22, tint: NSColor(hex: 0x0D162B, alpha: 0.22), interactive: true)
-    private let ring = HubFlippedView()
     private let iconView = NSImageView()
     private let nameLabel = HubLabelField(wrappingLabelWithString: "")
     private let playBadge = HubControl()
+    private let playGlass = HubGlassPanel(cornerRadius: 12, interactive: true)
     private let playIcon = HubPlayGlyph()
     private var iconSide: CGFloat = 96
 
@@ -49,17 +49,6 @@ final class HubGameCard: HubControl {
         wantsLayer = true
 
         addSubview(glass)
-
-        ring.wantsLayer = true
-        ring.layer?.cornerRadius = 22
-        ring.layer?.borderWidth = 1.5
-        ring.layer?.borderColor = NSColor.white.withAlphaComponent(0.72).cgColor
-        ring.layer?.shadowColor = HubTheme.blue.cgColor
-        ring.layer?.shadowOpacity = 0.85
-        ring.layer?.shadowRadius = 16
-        ring.layer?.shadowOffset = .zero
-        ring.isHidden = true
-        addSubview(ring)
 
         // Иконка без layer/тени: на macOS 27 layer-backed NSImageView с тенью
         // в прокручиваемой области может рисовать только тень без картинки.
@@ -78,14 +67,11 @@ final class HubGameCard: HubControl {
         nameLabel.cell?.truncatesLastVisibleLine = true
         addSubview(nameLabel)
 
-        playBadge.wantsLayer = true
-        playBadge.layer?.cornerRadius = 12
-        playBadge.layer?.backgroundColor = HubTheme.blue.cgColor
-        playBadge.layer?.borderWidth = 1
-        playBadge.layer?.borderColor = NSColor.white.withAlphaComponent(0.55).cgColor
+        playGlass.setTint(NSColor(hex: 0x2F6BFF, alpha: 0.68))
         playBadge.isHidden = true
         playBadge.onClick = { [weak self] in self?.onPlay?() }
         addSubview(playBadge)
+        playBadge.addSubview(playGlass)
         playBadge.addSubview(playIcon)
 
         updateAppearance(animated: false)
@@ -105,7 +91,6 @@ final class HubGameCard: HubControl {
         let w = bounds.width
         let h = bounds.height
         glass.frame = bounds
-        ring.frame = bounds
         let side = iconSide
         let iconX = floor((w - side) / 2)
         let iconY: CGFloat = 14
@@ -117,27 +102,23 @@ final class HubGameCard: HubControl {
 
         let badgeSide: CGFloat = 24
         playBadge.frame = NSRect(x: w - badgeSide - 10, y: 10, width: badgeSide, height: badgeSide)
+        playGlass.frame = playBadge.bounds
+        playGlass.setCornerRadius(badgeSide / 2)
         playIcon.frame = playBadge.bounds
         playIcon.needsDisplay = true
     }
 
     private func updateAppearance(animated: Bool) {
         if selected {
-            glass.setTint(NSColor(hex: 0x2F6BFF, alpha: 0.40))
-            glass.setHighlight(accent: HubTheme.blue, intensity: 1.0, accentStrength: 1.0)
-            ring.isHidden = false
+            glass.setTint(NSColor(hex: 0x2F6BFF, alpha: 0.38))
             playBadge.isHidden = false
             nameLabel.textColor = NSColor.white.withAlphaComponent(0.99)
         } else if hovering {
-            glass.setTint(NSColor(hex: 0x2F6BFF, alpha: 0.14))
-            glass.setHighlight(accent: nil, intensity: 0.84)
-            ring.isHidden = true
+            glass.setTint(NSColor(hex: 0x2F6BFF, alpha: 0.16))
             playBadge.isHidden = true
             nameLabel.textColor = NSColor.white.withAlphaComponent(0.96)
         } else {
             glass.setTint(NSColor(hex: 0x0D162B, alpha: 0.20))
-            glass.setHighlight(accent: nil, intensity: 0.60)
-            ring.isHidden = true
             playBadge.isHidden = true
             nameLabel.textColor = NSColor.white.withAlphaComponent(0.88)
         }
@@ -224,6 +205,7 @@ final class HubLibraryView: HubFlippedView {
 
     private let titleLabel = HubTheme.label("Библиотека игр", size: 26, weight: .bold, rounded: true)
     private let subtitleLabel = HubTheme.label("", size: 12.5, weight: .medium, color: HubTheme.textSecondary)
+    private let selectedLabel = HubTheme.label("", size: 12.5, weight: .medium, color: HubTheme.textSecondary)
     private let refreshButton = HubPillButton(symbol: "arrow.clockwise", title: "", style: .neutral, fontSize: 13.5)
     private let addButton = HubPillButton(symbol: "plus", title: "Добавить игру", style: .primary, fontSize: 12.5)
     private let styleSwitcher = HubStyleSwitcher()
@@ -244,7 +226,9 @@ final class HubLibraryView: HubFlippedView {
     private var isLoadingGames = true
     private(set) var style: HubLibraryStyle = .console
 
-    private let headerH: CGFloat = 62
+    // Заголовок и две строки подзаголовка (включая «Выбрано: …»): блок
+    // центрируется по одной горизонтали с вкладками и кнопками шапки.
+    private let headerH: CGFloat = 76
     /// Насколько ниже шапки заканчивается fade-in: контент не просвечивает под заголовком.
     private let topFadeIn: CGFloat = 24
     /// Высота нижнего fade-out у самой границы окна.
@@ -274,6 +258,7 @@ final class HubLibraryView: HubFlippedView {
         addSubview(emptyView)
         addSubview(titleLabel)
         addSubview(subtitleLabel)
+        addSubview(selectedLabel)
         addSubview(refreshButton)
         addSubview(addButton)
         addSubview(styleSwitcher)
@@ -450,16 +435,21 @@ final class HubLibraryView: HubFlippedView {
     private func updateSubtitle() {
         if isLoadingGames {
             subtitleLabel.stringValue = "Ищу установленные игры…"
+            selectedLabel.stringValue = ""
+            selectedLabel.isHidden = true
             return
         }
         if entries.isEmpty {
             subtitleLabel.stringValue = "Установленные игры не найдены"
+            selectedLabel.stringValue = ""
+            selectedLabel.isHidden = true
             return
         }
         let idx = activeCollection.selectedIndex
         let selected = (idx >= 0 && idx < entries.count) ? entries[idx].name : ""
-        let base = "\(entries.count) \(Self.pluralGames(entries.count)) · ↵ запустить"
-        subtitleLabel.stringValue = selected.isEmpty ? base : "\(base) · выбрано: \(selected)"
+        subtitleLabel.stringValue = "\(entries.count) \(Self.pluralGames(entries.count)) · ↵ запустить"
+        selectedLabel.stringValue = selected.isEmpty ? "" : "Выбрано: \(selected)"
+        selectedLabel.isHidden = selected.isEmpty
     }
 
     /// Ширина документа всегда равна ширине страницы (без вычета скроллбара):
@@ -486,20 +476,25 @@ final class HubLibraryView: HubFlippedView {
         let left = max(0, contentLeft)
         let contentRight = max(left + 100, w - HubLayout.libraryGutter)
 
-        let btnH: CGFloat = 36
-        let btnY: CGFloat = headerY + 4
+        // Кнопки и нативные вкладки одной толщины (28 pt) и стоят по середине
+        // трёхстрочного текстового блока шапки (заголовок + две строки).
+        let btnH: CGFloat = 28
+        let headerMidY = headerY + 35
+        let btnY: CGFloat = headerMidY - btnH / 2
         let addW: CGFloat = 156
         addButton.frame = NSRect(x: contentRight - addW, y: btnY, width: addW, height: btnH)
         refreshButton.frame = NSRect(x: addButton.frame.minX - 8 - btnH, y: btnY, width: btnH, height: btnH)
 
-        let switcherW: CGFloat = 108
-        let switcherH: CGFloat = 36
+        let switcherW = styleSwitcher.preferredWidth
+        let switcherH = styleSwitcher.preferredHeight
         let switcherX = refreshButton.frame.minX - 8 - switcherW
         styleSwitcher.frame = NSRect(x: switcherX, y: btnY + floor((btnH - switcherH) / 2), width: switcherW, height: switcherH)
 
         let textRight = max(left + 100, switcherX - 14)
-        titleLabel.frame = NSRect(x: left, y: headerY, width: max(0, textRight - left), height: 34)
-        subtitleLabel.frame = NSRect(x: left + 1, y: headerY + 36, width: max(0, textRight - left - 1), height: 18)
+        let textW = max(0, textRight - left)
+        titleLabel.frame = NSRect(x: left, y: headerY, width: textW, height: 34)
+        subtitleLabel.frame = NSRect(x: left + 1, y: headerY + 35, width: max(0, textW - 1), height: 17)
+        selectedLabel.frame = NSRect(x: left + 1, y: headerY + 53, width: max(0, textW - 1), height: 17)
 
         // Прокрутка и консоль занимают всё окно (под сайдбар и шапку):
         // резких границ контейнера нет, а края маскируются градиентом.

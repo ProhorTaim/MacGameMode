@@ -107,11 +107,10 @@ class HubLibraryCollection: HubFlippedView {
 final class HubGameListRow: HubControl {
     let entry: GameEntry
     private let glass = HubGlassPanel(cornerRadius: 20, tint: NSColor(hex: 0x0D162B, alpha: 0.22), interactive: true)
-    private let ring = HubFlippedView()
     private let iconView = NSImageView()
     private let nameLabel = HubLabelField(labelWithString: "")
     private let pathLabel = HubLabelField(labelWithString: "")
-    private let playCircle = HubFlippedView()
+    private let playCircle = HubGlassPanel(cornerRadius: 17)
     private let playIcon = NSImageView()
 
     var selected = false {
@@ -124,17 +123,6 @@ final class HubGameListRow: HubControl {
         wantsLayer = true
 
         addSubview(glass)
-
-        ring.wantsLayer = true
-        ring.layer?.cornerRadius = 20
-        ring.layer?.borderWidth = 1.5
-        ring.layer?.borderColor = NSColor.white.withAlphaComponent(0.72).cgColor
-        ring.layer?.shadowColor = HubTheme.blue.cgColor
-        ring.layer?.shadowOpacity = 0.80
-        ring.layer?.shadowRadius = 14
-        ring.layer?.shadowOffset = .zero
-        ring.isHidden = true
-        addSubview(ring)
 
         iconView.image = icon
         iconView.imageScaling = .scaleProportionallyUpOrDown
@@ -154,11 +142,6 @@ final class HubGameListRow: HubControl {
         pathLabel.maximumNumberOfLines = 1
         addSubview(pathLabel)
 
-        playCircle.wantsLayer = true
-        playCircle.layer?.cornerRadius = 17
-        playCircle.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
-        playCircle.layer?.borderWidth = 1
-        playCircle.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
         addSubview(playCircle)
 
         playIcon.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Запустить")?
@@ -175,7 +158,6 @@ final class HubGameListRow: HubControl {
     override func layout() {
         super.layout()
         glass.frame = bounds
-        ring.frame = bounds
         let h = bounds.height
         let iconSide: CGFloat = 56
         iconView.frame = NSRect(x: 14, y: floor((h - iconSide) / 2), width: iconSide, height: iconSide)
@@ -183,6 +165,7 @@ final class HubGameListRow: HubControl {
         let circleSide: CGFloat = 34
         let circleX = bounds.width - 16 - circleSide
         playCircle.frame = NSRect(x: circleX, y: floor((h - circleSide) / 2), width: circleSide, height: circleSide)
+        playCircle.setCornerRadius(circleSide / 2)
         playIcon.frame = NSRect(x: floor((circleSide - 13) / 2) + 1, y: floor((circleSide - 13) / 2), width: 13, height: 13)
 
         let textX = iconView.frame.maxX + 16
@@ -195,29 +178,20 @@ final class HubGameListRow: HubControl {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if selected {
-            glass.setTint(NSColor(hex: 0x2F6BFF, alpha: 0.42))
-            glass.setHighlight(accent: HubTheme.blue, intensity: 1.0, accentStrength: 1.0)
-            ring.isHidden = false
-            playCircle.layer?.backgroundColor = HubTheme.blue.withAlphaComponent(0.95).cgColor
-            playCircle.layer?.borderColor = NSColor.white.withAlphaComponent(0.55).cgColor
+            glass.setTint(NSColor(hex: 0x2F6BFF, alpha: 0.40))
+            playCircle.setTint(NSColor(hex: 0x2F6BFF, alpha: 0.68))
             playIcon.contentTintColor = .white
             nameLabel.textColor = NSColor.white.withAlphaComponent(0.99)
             pathLabel.textColor = NSColor.white.withAlphaComponent(0.76)
         } else if hovering && isEnabled {
-            glass.setTint(NSColor(hex: 0x2F6BFF, alpha: 0.15))
-            glass.setHighlight(accent: nil, intensity: 0.84)
-            ring.isHidden = true
-            playCircle.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.18).cgColor
-            playCircle.layer?.borderColor = NSColor.white.withAlphaComponent(0.34).cgColor
+            glass.setTint(NSColor(hex: 0x2F6BFF, alpha: 0.16))
+            playCircle.setTint(NSColor(white: 1, alpha: 0.16))
             playIcon.contentTintColor = NSColor.white.withAlphaComponent(0.98)
             nameLabel.textColor = NSColor.white.withAlphaComponent(0.98)
             pathLabel.textColor = HubTheme.textSecondary
         } else {
             glass.setTint(NSColor(hex: 0x0D162B, alpha: 0.20))
-            glass.setHighlight(accent: nil, intensity: 0.60)
-            ring.isHidden = true
-            playCircle.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
-            playCircle.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+            playCircle.setTint(NSColor(white: 1, alpha: 0.08))
             playIcon.contentTintColor = NSColor.white.withAlphaComponent(0.90)
             nameLabel.textColor = NSColor.white.withAlphaComponent(0.92)
             pathLabel.textColor = HubTheme.textSecondary
@@ -660,104 +634,87 @@ final class HubEmptyStateView: HubFlippedView {
     }
 }
 
-// MARK: - Переключатель вида библиотеки (сегменты в стекле)
+// MARK: - Переключатель вида библиотеки (нативный NSSegmentedControl)
 
-final class HubStyleSegment: HubControl {
-    let styleValue: HubLibraryStyle
-    private let iconView = NSImageView()
-
-    var selected = false {
-        didSet { updateAppearance() }
-    }
-
-    init(style: HubLibraryStyle) {
-        self.styleValue = style
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.cornerRadius = 13
-        layer?.masksToBounds = true
-
-        iconView.image = NSImage(systemSymbolName: style.symbolName, accessibilityDescription: style.title)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13.5, weight: .semibold))
-        iconView.imageScaling = .scaleProportionallyDown
-        iconView.contentTintColor = HubTheme.textSecondary
-        addSubview(iconView)
-        toolTip = style.title
-        setAccessibilityLabel(style.title)
-        updateAppearance()
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func layout() {
-        super.layout()
-        let side: CGFloat = 16
-        iconView.frame = NSRect(x: floor((bounds.width - side) / 2), y: floor((bounds.height - side) / 2),
-                                width: side, height: side)
-    }
-
-    private func updateAppearance() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        if selected {
-            layer?.backgroundColor = NSColor(hex: 0x2F6BFF, alpha: pressed ? 0.86 : 0.66).cgColor
-            iconView.contentTintColor = NSColor.white.withAlphaComponent(0.99)
-        } else if hovering && isEnabled {
-            layer?.backgroundColor = NSColor.white.withAlphaComponent(pressed ? 0.18 : 0.11).cgColor
-            iconView.contentTintColor = NSColor.white.withAlphaComponent(0.94)
-        } else {
-            layer?.backgroundColor = NSColor.clear.cgColor
-            iconView.contentTintColor = HubTheme.textSecondary
-        }
-        CATransaction.commit()
-    }
-
-    override func updateHover() { updateAppearance() }
-    override func updatePress() {
-        alphaValue = isEnabled ? (pressed ? 0.86 : 1.0) : 0.45
-        updateAppearance()
-    }
-}
-
+/// Вид библиотеки переключается системным `NSSegmentedControl`: на macOS 27
+/// с ролью `.tabs` Apple сама рисует Liquid Glass вкладки и анимирует
+/// стеклянное выделение, на macOS 26 — капсульная форма (`borderShape`).
+/// Крупный размер контрола (28 pt) совпадает по толщине с кнопками шапки.
+/// На более старых системах остаётся штатный сегментированный контрол.
 final class HubStyleSwitcher: HubFlippedView {
     var onSelect: ((HubLibraryStyle) -> Void)?
 
-    private let glass = HubGlassPanel(cornerRadius: 18, tint: NSColor(hex: 0x0D162B, alpha: 0.30))
-    private var segments: [HubStyleSegment] = []
+    private let styles = HubLibraryStyle.allCases
+    private let control = NSSegmentedControl()
     private(set) var style: HubLibraryStyle = .console
+
+    var preferredWidth: CGFloat {
+        let fit = control.intrinsicContentSize.width
+        return max(180, ceil(fit > 0 ? fit : 213))
+    }
+    var preferredHeight: CGFloat {
+        max(28, ceil(control.intrinsicContentSize.height))
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        addSubview(glass)
-        for libStyle in HubLibraryStyle.allCases {
-            let segment = HubStyleSegment(style: libStyle)
-            segment.onClick = { [weak self] in self?.onSelect?(libStyle) }
-            segments.append(segment)
-            addSubview(segment)
+        toolTip = "Вид библиотеки"
+
+        control.segmentCount = styles.count
+        control.trackingMode = .selectOne
+        control.controlSize = .large
+        control.target = self
+        control.action = #selector(segmentChanged(_:))
+        control.segmentDistribution = .fillProportionally
+        control.appearance = NSAppearance(named: .darkAqua)
+        control.font = HubTheme.font(12, .medium)
+        for (i, s) in styles.enumerated() {
+            control.setLabel(s.title, forSegment: i)
+            let cfg = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
+            if let image = NSImage(systemSymbolName: s.symbolName, accessibilityDescription: s.title)?
+                .withSymbolConfiguration(cfg) {
+                image.isTemplate = true
+                control.setImage(image, forSegment: i)
+                control.setImageScaling(.scaleProportionallyDown, forSegment: i)
+            }
+            control.setToolTip(s.title, forSegment: i)
         }
-        setStyle(.console)
+        control.selectedSegment = 0
+        if #available(macOS 26.0, *) {
+            control.borderShape = .capsule
+        }
+        if #available(macOS 27.0, *) {
+            // NSSegmentedControl.Role.tabs (rawValue == 1) есть только в SDK 27;
+            // KVC сохраняет совместимость сборки с macOS 26 SDK.
+            if control.responds(to: Selector(("setRole:"))) {
+                control.setValue(NSNumber(value: 1), forKey: "role")
+            }
+        }
+        addSubview(control)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func setStyle(_ newStyle: HubLibraryStyle) {
+        let idx = styles.firstIndex(of: newStyle) ?? 0
         style = newStyle
-        for segment in segments { segment.selected = segment.styleValue == newStyle }
+        if control.selectedSegment != idx {
+            control.selectedSegment = idx
+        }
+    }
+
+    @objc private func segmentChanged(_ sender: NSSegmentedControl) {
+        let idx = sender.selectedSegment
+        guard styles.indices.contains(idx) else { return }
+        let newStyle = styles[idx]
+        guard newStyle != style else { return }
+        style = newStyle
+        onSelect?(newStyle)
     }
 
     override func layout() {
         super.layout()
-        glass.frame = bounds
-        glass.setCornerRadius(bounds.height / 2)
-        let pad: CGFloat = 3
-        let gap: CGFloat = 3
-        let n = max(1, segments.count)
-        let segW = floor((bounds.width - pad * 2 - gap * CGFloat(n - 1)) / CGFloat(n))
-        let segH = max(0, bounds.height - pad * 2)
-        for (i, segment) in segments.enumerated() {
-            segment.frame = NSRect(x: pad + CGFloat(i) * (segW + gap), y: pad, width: segW, height: segH)
-            segment.layer?.cornerRadius = segH / 2
-        }
+        control.frame = bounds
     }
 }

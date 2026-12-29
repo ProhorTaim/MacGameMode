@@ -403,7 +403,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if hubProcess != nil { killHub(reason: "новый вход в режим") }
         busy = true
         pendingAction = nil
-        hud.showWorking("Включаю игровой режим…")
+        // Сразу показываем полноэкранный экран входа — такой же, как при выключении
+        // режима. После завершения входа он плавно уступит место библиотеке хаба.
+        if !launchHub(mode: .enter) {
+            hud.showWorking("Включаю игровой режим…")
+        }
 
         let config = engine.loadConfig()
         let candidates = config.quitApps ? appsToQuit(config: config) : []
@@ -415,12 +419,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if result.ok {
                     self.mediaKeys?.enable()
                     if config.preventSleep { self.beginSleepAssertion() }
-                    // Вместо HUD открываем полноэкранный игровой хаб. Если helper не запустился —
-                    // остаёмся с активной пилюлей HUD, чтобы режимом всё равно можно было управлять.
-                    if !self.launchHub(mode: .hub) {
+                    if self.hubProcess?.isRunning == true {
+                        // Экран входа уже на экране — превращаем его в интерактивный хаб.
+                        self.hubKind = .hub
+                        self.hubExpected = true
+                        self.notifyHub(HubNotify.enterFinished)
+                    } else if !self.launchHub(mode: .hub) {
+                        // Если helper не запустился — остаёмся с активной пилюлей HUD,
+                        // чтобы режимом всё равно можно было управлять.
                         self.hud.showActive(freedMB: result.state.freedEstimateMB)
                     }
                 } else {
+                    if self.hubKind == .enter { self.killHub(reason: "не удалось включить режим") }
                     self.mediaKeys?.disable()
                     self.hud.hide()
                 }
@@ -568,6 +578,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             args = ["--hub"]
         case .loading:
             args = ["--loading", gameName, gamePath]
+        case .enter:
+            args = ["--enter"]
         }
         args += ["--parent", "\(getpid())"]
         process.arguments = args
@@ -595,6 +607,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             engine.log("хаб: запущен интерактивный хаб (pid \(pid))")
         case .loading:
             engine.log("хаб: запущен экран загрузки «\(gameName)» (pid \(pid))")
+        case .enter:
+            engine.log("хаб: запущен экран включения режима (pid \(pid))")
         }
         return true
     }

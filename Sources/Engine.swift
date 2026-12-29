@@ -207,8 +207,9 @@ final class GameModeEngine {
         "com.apple.dprivacyd",
         "com.apple.AssetCacheLocatorService",
         "com.apple.swtransparencyd",
-        "com.apple.ciphermld",
-        "com.apple.iconservices.iconservicesagent"
+        "com.apple.ciphermld"
+        // Не убивать com.apple.iconservices.iconservicesagent: без него
+        // NSWorkspace.icon(forFile:) в хабе отдаёт пустые заглушки вместо иконок игр.
     ]
 
     /// XPC-помощники и фоновые службы, которые запускает launchd по требованию,

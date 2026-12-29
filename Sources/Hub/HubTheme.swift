@@ -174,226 +174,120 @@ class HubFlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
-// MARK: - Стеклянная панель (Liquid Glass на macOS 26+, NSVisualEffectView на старых)
+// MARK: - Стеклянная панель на системном Liquid Glass (macOS 26+)
 
-/// Блики на гранях стекла: диагональный блик, светлая верхняя фаска и
-/// градиентная окантовка. Для выбранных элементов добавляется акцентный кант.
-final class HubGlassRimView: HubFlippedView {
-    var cornerRadius: CGFloat = 0 { didSet { needsDisplay = true } }
-    var rimIntensity: CGFloat = 0.6 { didSet { needsDisplay = true } }
-    var accentColor: NSColor?
-    var accentStrength: CGFloat = 0 { didSet { needsDisplay = true } }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let w = bounds.width, h = bounds.height
-        guard w > 3, h > 3 else { return }
-        let r = max(0, min(cornerRadius, min(w, h) / 2))
-        let rect = bounds.insetBy(dx: 0.75, dy: 0.75)
-        let path = CGPath(roundedRect: rect, cornerWidth: max(0, r - 0.75), cornerHeight: max(0, r - 0.75), transform: nil)
-        let space = CGColorSpaceCreateDeviceRGB()
-        let i = max(0, min(1.6, rimIntensity))
-        let white = NSColor.white
-
-        func strokeGradient(colors: [CGColor], locations: [CGFloat], from: CGPoint, to: CGPoint, lineWidth: CGFloat) {
-            ctx.saveGState()
-            ctx.addPath(path)
-            ctx.setLineWidth(lineWidth)
-            ctx.replacePathWithStrokedPath()
-            ctx.clip()
-            if let g = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: locations) {
-                ctx.drawLinearGradient(g, start: from, end: to,
-                                       options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-            }
-            ctx.restoreGState()
-        }
-
-        // 1. Мягкий диагональный блик по поверхности стекла (плавный, без жёсткой границы).
-        ctx.saveGState()
-        ctx.addPath(path)
-        ctx.clip()
-        let sheenColors = [
-            white.withAlphaComponent(min(0.30, 0.135 * i)).cgColor,
-            white.withAlphaComponent(min(0.12, 0.052 * i)).cgColor,
-            white.withAlphaComponent(min(0.03, 0.014 * i)).cgColor,
-            white.withAlphaComponent(0).cgColor
-        ] as CFArray
-        if let g = CGGradient(colorsSpace: space, colors: sheenColors, locations: [0, 0.30, 0.60, 1]) {
-            ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: w * 0.95, y: h * 0.95),
-                                   options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-        }
-        ctx.restoreGState()
-
-        // 2. Верхняя фаска: тонкая светлая линия, тающая к середине.
-        ctx.saveGState()
-        ctx.addPath(path)
-        ctx.setLineWidth(0.9)
-        ctx.replacePathWithStrokedPath()
-        ctx.clip()
-        let bevelColors = [
-            white.withAlphaComponent(min(0.55, 0.34 * i)).cgColor,
-            white.withAlphaComponent(min(0.14, 0.08 * i)).cgColor,
-            white.withAlphaComponent(0).cgColor
-        ] as CFArray
-        if let g = CGGradient(colorsSpace: space, colors: bevelColors, locations: [0, 0.26, 0.58]) {
-            ctx.drawLinearGradient(g, start: CGPoint(x: w * 0.25, y: 0), end: CGPoint(x: w * 0.25, y: h),
-                                   options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-        }
-        ctx.restoreGState()
-
-        // 3. Основной блик по граням: ярче сверху и слева, уходит в прозрачность вниз/вправо.
-        let rimColors: [CGColor] = [
-            white.withAlphaComponent(min(0.88, 0.50 * i)).cgColor,
-            white.withAlphaComponent(min(0.36, 0.18 * i)).cgColor,
-            white.withAlphaComponent(min(0.10, 0.045 * i)).cgColor,
-            white.withAlphaComponent(0).cgColor
-        ]
-        strokeGradient(colors: rimColors, locations: [0, 0.26, 0.68, 1],
-                       from: CGPoint(x: 0, y: 0), to: CGPoint(x: w, y: h),
-                       lineWidth: 1.0 + 0.25 * min(1, accentStrength))
-
-        // 4. Акцентный кант выбранного элемента (синий + светлый блик).
-        let a = max(0, min(1, accentStrength))
-        if a > 0.01, let accent = accentColor {
-            let accentColors: [CGColor] = [
-                accent.withAlphaComponent(0.94 * a).cgColor,
-                white.withAlphaComponent(0.70 * a).cgColor,
-                accent.withAlphaComponent(0.35 * a).cgColor,
-                accent.withAlphaComponent(0.10 * a).cgColor,
-                accent.withAlphaComponent(0.55 * a).cgColor,
-                accent.withAlphaComponent(0.88 * a).cgColor
-            ]
-            strokeGradient(colors: accentColors, locations: [0, 0.18, 0.38, 0.56, 0.78, 1],
-                           from: CGPoint(x: 0, y: h * 0.15), to: CGPoint(x: w, y: h * 0.85),
-                           lineWidth: 1.55)
-        }
-    }
-}
-
+/// Нативная стеклянная подложка. На macOS 26+ использует `NSGlassEffectView`:
+/// блики на гранях, преломление, затемнение краёв и реакцию на системные
+/// настройки прозрачности рисует сама система. Ручных градиентов, обводок,
+/// бликов и теней поверх стекла нет. На более старых системах — сплошная
+/// адаптивная подложка без эмуляции стекла.
 final class HubGlassPanel: HubFlippedView {
     enum GlassStyle {
-        case clear      // прозрачное стекло: фон и цвет просвечивают сильнее
-        case regular    // более плотное матовое стекло
+        case clear      // только поверх насыщенного медиаконтента
+        case regular    // по умолчанию: панели, карточки, элементы управления
     }
 
     let content = HubFlippedView()
     private(set) var cornerRadius: CGFloat
     private var glassView: NSView?
-    private var dimView: HubFlippedView?
+    private var fallbackView: HubFlippedView?
     private var currentTint: NSColor?
     private let glassStyle: GlassStyle
-    private let rimView = HubGlassRimView()
 
     init(cornerRadius: CGFloat, tint: NSColor? = nil, interactive: Bool = false,
-         style: GlassStyle = .clear) {
+         style: GlassStyle = .regular) {
         self.cornerRadius = cornerRadius
         self.currentTint = tint
         self.glassStyle = style
         super.init(frame: .zero)
-        wantsLayer = true
         if #available(macOS 26.0, *) {
             let g = NSGlassEffectView()
             g.cornerRadius = cornerRadius
             g.style = style == .clear ? .clear : .regular
-            g.contentView = content
             g.tintColor = tint
-            Self.setGlassInteractive(interactive, on: g)
+            g.contentView = content
+            Self.applyInteractive(interactive, to: g)
             addSubview(g)
             glassView = g
         } else {
-            let e = NSVisualEffectView()
-            e.material = .hudWindow
-            e.blendingMode = .behindWindow
-            e.state = .active
-            e.wantsLayer = true
-            e.layer?.cornerRadius = cornerRadius
-            e.layer?.masksToBounds = true
-            addSubview(e)
-            let dim = HubFlippedView()
-            dim.wantsLayer = true
-            let base = Self.fallbackBase(style: style)
-            dim.layer?.backgroundColor = base.cgColor
-            dim.layer?.cornerRadius = cornerRadius
-            dim.layer?.masksToBounds = true
-            dim.layer?.borderWidth = 1
-            dim.layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
-            e.addSubview(dim)
-            dim.addSubview(content)
-            dimView = dim
-            glassView = e
+            let fallback = HubFlippedView()
+            fallback.wantsLayer = true
+            fallback.layer?.cornerCurve = .continuous
+            fallback.layer?.cornerRadius = cornerRadius
+            fallback.layer?.masksToBounds = true
+            fallback.addSubview(content)
+            addSubview(fallback)
+            fallbackView = fallback
+            glassView = fallback
+            applyFallbackFill(tint: tint)
         }
-        rimView.cornerRadius = cornerRadius
-        rimView.autoresizingMask = [.width, .height]
-        addSubview(rimView)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    private static func setGlassInteractive(_ interactive: Bool, on view: NSView?) {
-        guard #available(macOS 27.0, *),
-              let view,
-              view.responds(to: NSSelectorFromString("setEffectIsInteractive:")) else { return }
-        view.setValue(interactive, forKey: "effectIsInteractive")
+    @available(macOS 26.0, *)
+    private static func applyInteractive(_ interactive: Bool, to view: NSGlassEffectView) {
+        // `effectIsInteractive` появился в macOS 27; задаём его через KVC,
+        // чтобы проект собирался и с macOS 26 SDK (CI), и получал свойство в 27.
+        if #available(macOS 27.0, *) {
+            let sel = Selector(("setEffectIsInteractive:"))
+            if view.responds(to: sel) {
+                view.setValue(NSNumber(value: interactive), forKey: "effectIsInteractive")
+            }
+        }
     }
 
-    private static func fallbackBase(style: GlassStyle) -> NSColor {
-        switch style {
+    /// Сплошная подложка для систем без Liquid Glass — без имитации бликов и рамок.
+    private func applyFallbackFill(tint: NSColor?) {
+        guard let fallback = fallbackView else { return }
+        let base: NSColor
+        switch glassStyle {
         case .clear:
-            return NSColor(srgbRed: 0.030, green: 0.045, blue: 0.085, alpha: 0.34)
+            base = NSColor(srgbRed: 0.040, green: 0.055, blue: 0.105, alpha: 0.54)
         case .regular:
-            return NSColor(srgbRed: 0.040, green: 0.055, blue: 0.105, alpha: 0.50)
+            base = NSColor(srgbRed: 0.065, green: 0.090, blue: 0.155, alpha: 0.88)
         }
+        guard let c = tint?.usingColorSpace(.sRGB) ?? tint else {
+            fallback.layer?.backgroundColor = base.cgColor
+            return
+        }
+        let a = c.alphaComponent
+        let fill = NSColor(srgbRed: base.redComponent * (1 - a * 0.55) + c.redComponent * a * 0.55,
+                           green: base.greenComponent * (1 - a * 0.55) + c.greenComponent * a * 0.55,
+                           blue: base.blueComponent * (1 - a * 0.55) + c.blueComponent * a * 0.55,
+                           alpha: min(0.96, base.alphaComponent + 0.12 * a))
+        fallback.layer?.backgroundColor = fill.cgColor
     }
 
     func setCornerRadius(_ r: CGFloat) {
         cornerRadius = r
-        if #available(macOS 26.0, *), let g = glassView as? NSGlassEffectView { g.cornerRadius = r }
-        dimView?.layer?.cornerRadius = r
-        (glassView as? NSVisualEffectView)?.layer?.cornerRadius = r
-        rimView.cornerRadius = r
+        if #available(macOS 26.0, *), let g = glassView as? NSGlassEffectView {
+            g.cornerRadius = r
+        }
+        fallbackView?.layer?.cornerRadius = r
         needsLayout = true
-    }
-
-    /// Настраивает блики на гранях: intensity — общая сила блика,
-    /// accentStrength — акцентный кант выбранного состояния.
-    func setHighlight(accent: NSColor?, intensity: CGFloat = 0.62, accentStrength: CGFloat = 0) {
-        rimView.accentColor = accent
-        rimView.rimIntensity = intensity
-        rimView.accentStrength = accentStrength
     }
 
     func setTint(_ color: NSColor?) {
         currentTint = color
         if #available(macOS 26.0, *), let g = glassView as? NSGlassEffectView {
             g.tintColor = color
-        } else if let dim = dimView {
-            let base = Self.fallbackBase(style: glassStyle)
-            if let c = color {
-                let a = c.alphaComponent
-                let mixed = NSColor(srgbRed: min(1, base.redComponent * 0.60 + c.redComponent * a * 0.85),
-                                    green: min(1, base.greenComponent * 0.60 + c.greenComponent * a * 0.85),
-                                    blue: min(1, base.blueComponent * 0.60 + c.blueComponent * a * 0.85),
-                                    alpha: min(0.62, base.alphaComponent + 0.24 * a))
-                dim.layer?.backgroundColor = mixed.cgColor
-            } else {
-                dim.layer?.backgroundColor = base.cgColor
-            }
+        } else {
+            applyFallbackFill(tint: color)
         }
     }
 
     func setInteractive(_ interactive: Bool) {
-        Self.setGlassInteractive(interactive, on: glassView)
+        if #available(macOS 26.0, *), let g = glassView as? NSGlassEffectView {
+            Self.applyInteractive(interactive, to: g)
+        }
     }
 
     override func layout() {
         super.layout()
         glassView?.frame = bounds
-        dimView?.frame = glassView?.bounds ?? .zero
+        fallbackView?.frame = bounds
         content.frame = bounds
-        rimView.frame = bounds
-        rimView.cornerRadius = cornerRadius
     }
 }
 

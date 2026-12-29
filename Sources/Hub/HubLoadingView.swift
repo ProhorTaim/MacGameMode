@@ -200,6 +200,16 @@ final class HubLoadingView: HubFlippedView {
         needsLayout = true
     }
 
+    func showEntering() {
+        setKicker("ИГРОВОЙ РЕЖИМ")
+        nameLabel.stringValue = "Включаю игровой режим…"
+        configureNameFont()
+        subtitleLabel.stringValue = "Готовлю систему к игре"
+        iconView.image = HubTheme.appIcon
+        hintGlass.isHidden = true
+        needsLayout = true
+    }
+
     override func layout() {
         super.layout()
         let w = bounds.width

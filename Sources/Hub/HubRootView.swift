@@ -112,12 +112,15 @@ final class HubRootView: HubFlippedView {
         case game      // запуск игры из хаба (можно отменить сообщением агента)
         case shutdown  // выключение режима
         case loadingOnly // хаб запущен только ради экрана загрузки (`gamemode play`)
+        case enter     // вход в режим: экран «Включаю игровой режим…» до готовности хаба
     }
 
     private var statFreedMB = 0
     private var statClosedApps = 0
     private var lastDisplayText = ""
     private var toastTimer: Timer?
+    private var controlCenterOpen = false
+    private var controlCenterAnimToken = 0
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -139,7 +142,9 @@ final class HubRootView: HubFlippedView {
         loadingView.alphaValue = 0
         settingsView.isHidden = true
         dismissLayer.isHidden = true
+        dismissLayer.alphaValue = 0
         controlCenterPanel.isHidden = true
+        controlCenterPanel.alphaValue = 0
 
         topBar.onBurger = { [weak self] in self?.toggleSidebar() }
         topBar.onExit = { [weak self] in self?.delegate?.hubExitMode() }
@@ -251,30 +256,90 @@ final class HubRootView: HubFlippedView {
     // MARK: Пункт управления (яркость, громкость, Wi‑Fi, Bluetooth)
 
     private func toggleControlCenter() {
-        if controlCenterPanel.isHidden { openControlCenter() } else { closeControlCenter() }
+        if controlCenterOpen { closeControlCenter() } else { openControlCenter() }
     }
 
     private func openControlCenter() {
         guard loadingMode == .hidden else { return }
         hideToast()
-        controlCenterPanel.refreshAll()
-        dismissLayer.isHidden = false
-        controlCenterPanel.isHidden = false
+        controlCenterAnimToken += 1
+        controlCenterOpen = true
+        let panel = controlCenterPanel
+        let dismiss = dismissLayer
+        panel.refreshAll()
         // Пересчитываем только панель, не трогая раскладку библиотеки:
         // иначе открытие пункта управления перестраивало карточки и сдвигало скроллбар.
         layoutControlCenter()
-        controlCenterPanel.needsLayout = true
+        panel.needsLayout = true
+        panel.isHidden = false
+        dismiss.isHidden = false
+        panel.layer?.removeAnimation(forKey: "ccPopup")
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            panel.layer?.transform = CATransform3DIdentity
+            panel.alphaValue = 1
+            dismiss.alphaValue = 1
+            return
+        }
+        panel.alphaValue = 0
+        dismiss.alphaValue = 0
+        // Лёгкий подъём из-под кнопки: стеклянная панель всплывает и проявляется.
+        let pop = CABasicAnimation(keyPath: "transform")
+        pop.fromValue = NSValue(caTransform3D: CATransform3DScale(CATransform3DMakeTranslation(0, -8, 0), 0.96, 0.96, 1))
+        pop.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        pop.duration = 0.24
+        pop.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        panel.layer?.transform = CATransform3DIdentity
+        panel.layer?.add(pop, forKey: "ccPopup")
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.22
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+            dismiss.animator().alphaValue = 1
+        }
     }
 
-    private func closeControlCenter() {
-        guard !controlCenterPanel.isHidden else { return }
-        controlCenterPanel.isHidden = true
-        dismissLayer.isHidden = true
+    private func closeControlCenter(immediate: Bool = false) {
+        guard controlCenterOpen || !controlCenterPanel.isHidden else { return }
+        controlCenterOpen = false
+        controlCenterAnimToken += 1
+        let token = controlCenterAnimToken
+        let panel = controlCenterPanel
+        let dismiss = dismissLayer
+        if immediate || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            panel.layer?.removeAnimation(forKey: "ccPopup")
+            panel.layer?.transform = CATransform3DIdentity
+            panel.isHidden = true
+            panel.alphaValue = 1
+            dismiss.isHidden = true
+            dismiss.alphaValue = 1
+            return
+        }
+        let pop = CABasicAnimation(keyPath: "transform")
+        pop.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+        pop.toValue = NSValue(caTransform3D: CATransform3DScale(CATransform3DMakeTranslation(0, -6, 0), 0.97, 0.97, 1))
+        pop.duration = 0.16
+        pop.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        panel.layer?.removeAnimation(forKey: "ccPopup")
+        panel.layer?.add(pop, forKey: "ccPopup")
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.16
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+            dismiss.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            guard let self, self.controlCenterAnimToken == token, !self.controlCenterOpen else { return }
+            panel.layer?.removeAnimation(forKey: "ccPopup")
+            panel.layer?.transform = CATransform3DIdentity
+            panel.isHidden = true
+            panel.alphaValue = 1
+            dismiss.isHidden = true
+            dismiss.alphaValue = 1
+        })
     }
 
     /// Периодическое обновление значений, пока панель открыта (не мешает перетаскиванию ползунков).
     func refreshControlCenterIfOpen() {
-        guard !controlCenterPanel.isHidden, NSEvent.pressedMouseButtons == 0 else { return }
+        guard controlCenterOpen, !controlCenterPanel.isHidden, NSEvent.pressedMouseButtons == 0 else { return }
         controlCenterPanel.refreshValues()
     }
 
@@ -331,6 +396,23 @@ final class HubRootView: HubFlippedView {
         loadingView.isHidden = false
         loadingView.alphaValue = 1
         layoutLoading()
+    }
+
+    /// Начальный экран при включении режима — в том же стиле, что и выключение.
+    func beginInEnteringMode() {
+        closeControlCenter()
+        loadingView.showEntering()
+        loadingMode = .enter
+        loadingView.isHidden = false
+        loadingView.alphaValue = 1
+        topBar.setExitEnabled(false)
+        layoutLoading()
+    }
+
+    /// Агент завершил вход в режим: плавно открываем библиотеку под экраном входа.
+    func finishEntering() {
+        guard loadingMode == .enter else { return }
+        fadeOutLoading()
     }
 
     func showShutdown() {
@@ -447,7 +529,7 @@ final class HubRootView: HubFlippedView {
         // неподвижным курсором — гасим hover, как и при прокрутке колесом.
         HubHoverGate.noteScroll()
         guard loadingMode == .hidden else { return }
-        if !controlCenterPanel.isHidden {
+        if controlCenterOpen {
             if action == .back { closeControlCenter() }
             return
         }
@@ -522,7 +604,7 @@ final class HubRootView: HubFlippedView {
     }
 
     private func layoutControlCenter() {
-        guard !controlCenterPanel.isHidden else { return }
+        guard controlCenterOpen else { return }
         let w = bounds.width
         let anchor = convert(topBar.controlCenterButtonFrame, from: topBar)
         let panelW = HubControlCenterPanel.preferredWidth

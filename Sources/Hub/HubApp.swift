@@ -38,6 +38,8 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     private var lastFreedMB = -1
     private var lastClosedApps = -1
     private var libraryStyle: HubLibraryStyle = .console
+    /// Хаб уже показывает интерактивный интерфейс (а не экран входа/загрузки).
+    private var interactiveReady = false
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -137,6 +139,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     private func startInitialMode() {
         switch options.mode {
         case .hub:
+            interactiveReady = true
             let config = engine.loadConfig()
             libraryStyle = HubLibraryStyle.from(config.libraryStyle)
             root.setLibraryStyle(libraryStyle, notify: false)
@@ -148,6 +151,10 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
             root.beginInLoadingOnlyMode(name: options.gameName, path: options.gamePath)
             presentWindow()
             engine.log("хаб запущен (экран загрузки: \(options.gameName))")
+        case .enter:
+            root.beginInEnteringMode()
+            presentWindow()
+            engine.log("хаб запущен (экран включения режима)")
         }
         updateClock()
         updateBattery()
@@ -243,8 +250,13 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
             }
             return
         }
+        // Экран входа: как только агент включил режим, открываем интерфейс хаба.
+        // Уведомление enterFinished обычно приходит раньше; это страховка.
+        if options.mode == .enter && !interactiveReady {
+            return
+        }
         // Режим выключен (state.json отсутствует или active=false).
-        if options.mode == .hub {
+        if interactiveReady {
             if sawActiveState || Date().timeIntervalSince(launchedAt) > 3.0 {
                 engine.log("хаб: игровой режим не активен — закрываю хаб")
                 shutdownSelf()
@@ -253,6 +265,20 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
             engine.log("хаб: игровой режим выключен — закрываю экран загрузки")
             shutdownSelf()
         }
+    }
+
+    /// Превращает экран входа в полноценный хаб: подгружает настройки и библиотеку,
+    /// плавно убирает экран «Включаю игровой режим…».
+    private func activateEnteredHub() {
+        guard options.mode == .enter, !interactiveReady, !shuttingDown else { return }
+        interactiveReady = true
+        let config = engine.loadConfig()
+        libraryStyle = HubLibraryStyle.from(config.libraryStyle)
+        root.setLibraryStyle(libraryStyle, notify: false)
+        refreshSettings(focusFirst: false)
+        refreshGames()
+        root.finishEntering()
+        engine.log("хаб: вход в режим завершён, открываю библиотеку")
     }
 
     private func shutdownSelf() {
@@ -294,6 +320,11 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
             self?.root.showShutdown()
         })
         observerTokens.append(distributed.addObserver(
+            forName: HubNotify.enterFinished, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.activateEnteredHub()
+        })
+        observerTokens.append(distributed.addObserver(
             forName: HubNotify.show, object: nil, queue: .main
         ) { [weak self] _ in
             self?.presentWindow()
@@ -316,7 +347,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
         // После переключения разрешения дисплея обновляем подписи и список режимов.
         displayRefreshWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.shuttingDown, self.options.mode == .hub else { return }
+            guard let self, !self.shuttingDown, self.interactiveReady else { return }
             self.refreshSettings(focusFirst: false)
         }
         displayRefreshWork = work
@@ -421,7 +452,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     }
 
     private func refreshSettings(focusFirst: Bool) {
-        guard options.mode == .hub else { return }
+        guard interactiveReady else { return }
         let config = engine.loadConfig()
         let choices = engine.displayModeChoices()
         root.configureSettings(
@@ -443,7 +474,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
         scanQueue.async { [weak self] in
             let entries = GameLibrary.discoveredGames(extraFolders: folders)
             DispatchQueue.main.async {
-                guard let self, !self.shuttingDown, generation == self.scanGeneration, self.options.mode == .hub else { return }
+                guard let self, !self.shuttingDown, generation == self.scanGeneration, self.interactiveReady else { return }
                 let items = entries.map { entry -> HubGameItem in
                     let icon = NSWorkspace.shared.icon(forFile: entry.path)
                     icon.size = NSSize(width: 128, height: 128)
@@ -470,7 +501,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     // MARK: HubRootDelegate
 
     func hubLaunchGame(_ entry: GameEntry) {
-        guard options.mode == .hub, !exitRequested else { return }
+        guard interactiveReady, !exitRequested else { return }
         engine.log("хаб: запускаю игру «\(entry.name)»")
         send(PlayCommand(action: "hubPlay", path: entry.path, name: entry.name))
     }
@@ -480,7 +511,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     }
 
     func hubBrowseGame() {
-        guard options.mode == .hub, !exitRequested else { return }
+        guard interactiveReady, !exitRequested else { return }
         // Повторный клик по «Добавить игру» просто поднимает уже открытый диалог.
         if let existing = activeOpenPanel {
             existing.makeKeyAndOrderFront(nil)
@@ -535,18 +566,18 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     }
 
     func hubSelectResolution(_ spec: String) {
-        guard options.mode == .hub else { return }
+        guard interactiveReady else { return }
         engine.log("хаб: выбрано разрешение \(spec)")
         send(PlayCommand(action: "display", value: spec))
     }
 
     func hubSetToggle(key: String, value: Bool) {
-        guard options.mode == .hub else { return }
+        guard interactiveReady else { return }
         send(PlayCommand(action: "setting", path: key, value: value ? "1" : "0"))
     }
 
     func hubSetSetting(key: String, value: String) {
-        guard options.mode == .hub else { return }
+        guard interactiveReady else { return }
         if key == "libraryStyle" {
             let style = HubLibraryStyle.from(value)
             libraryStyle = style

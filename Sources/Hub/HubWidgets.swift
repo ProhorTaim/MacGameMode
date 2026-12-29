@@ -30,6 +30,8 @@ final class HubPillButton: HubControl {
     private var symbolName: String?
     private var fontSize: CGFloat
     private var bold: Bool
+    /// Оптическая поправка положения иконки внутри кнопки (pt).
+    var iconOffset: CGSize = .zero
 
     init(symbol: String? = nil, title: String = "", style: Style = .neutral,
          fontSize: CGFloat = 13, bold: Bool = true, cornerRadius: CGFloat? = nil) {
@@ -38,7 +40,7 @@ final class HubPillButton: HubControl {
         self.style = style
         self.fontSize = fontSize
         self.bold = bold
-        glass = HubGlassPanel(cornerRadius: cornerRadius ?? 14, tint: nil)
+        glass = HubGlassPanel(cornerRadius: cornerRadius ?? 14, tint: nil, interactive: true)
         super.init(frame: .zero)
         wantsLayer = true
         addSubview(glass)
@@ -113,7 +115,8 @@ final class HubPillButton: HubControl {
         let contentW = iconSize + gap + textW
         let startX = max(0, floor((bounds.width - contentW) / 2))
         if hasIcon {
-            iconView.frame = NSRect(x: startX, y: floor((bounds.height - iconSize) / 2),
+            iconView.frame = NSRect(x: startX + iconOffset.width,
+                                    y: floor((bounds.height - iconSize) / 2) + iconOffset.height,
                                     width: iconSize, height: iconSize)
         } else {
             iconView.frame = .zero

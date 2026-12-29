@@ -66,6 +66,9 @@ final class HubTopBar: HubFlippedView {
         addSubview(exitButton)
 
         controlCenterButton.toolTip = "Пункт управления"
+        // Три горизонтальные полоски SF Symbol визуально смещены влево на 1 pt
+        // относительно центра круглой кнопки — компенсируем оптически.
+        burgerButton.iconOffset = CGSize(width: 1, height: 0)
         burgerButton.onClick = { [weak self] in self?.onBurger?() }
         exitButton.onClick = { [weak self] in self?.onExit?() }
         controlCenterButton.onClick = { [weak self] in self?.onControlCenter?() }

@@ -17,6 +17,8 @@ enum HubNotify {
     static let showLoading = Notification.Name("local.gamemode.hub.showLoading")
     /// Показать экран выключения режима (агент начал выход по горячей клавише/CLI).
     static let showShutdown = Notification.Name("local.gamemode.hub.showShutdown")
+    /// Вход в режим завершён: экран «Включаю игровой режим…» уступает место хабу.
+    static let enterFinished = Notification.Name("local.gamemode.hub.enterFinished")
     /// Поднять окно хаба на передний план.
     static let show = Notification.Name("local.gamemode.hub.show")
 }
@@ -26,6 +28,9 @@ enum HubLaunchMode: String {
     case hub
     /// Только экран загрузки (прямой запуск `gamemode play` без активного хаба).
     case loading
+    /// Экран входа в режим: показывается, пока агент закрывает лишние приложения
+    /// и освобождает память, затем превращается в интерактивный хаб.
+    case enter
 }
 
 /// Аргументы запуска GameModeHub, которые передаёт агент.
@@ -46,6 +51,8 @@ struct HubLaunchOptions {
                 o.mode = .loading
                 if i + 1 < args.count { o.gameName = args[i + 1]; i += 1 }
                 if i + 1 < args.count { o.gamePath = args[i + 1]; i += 1 }
+            case "--enter":
+                o.mode = .enter
             case "--parent":
                 if i + 1 < args.count { o.parentPID = pid_t(args[i + 1]) ?? 0; i += 1 }
             default:
