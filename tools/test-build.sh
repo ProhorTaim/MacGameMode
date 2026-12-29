@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 
 APP="dist/GameMode.app"
 HUB="$APP/Contents/Helpers/GameModeHub.app"
-VERSION="${VERSION:-1.2.1}"
+VERSION="${VERSION:-1.2.2}"
 BUILD_NUMBER="${BUILD_NUMBER:-3}"
 ARCH="${ARCH:-$(uname -m)}"
 

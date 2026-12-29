@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APP="dist/GameMode.app"
-VERSION="${VERSION:-1.2.1}"
+VERSION="${VERSION:-1.2.2}"
 ARCH="${ARCH:-$(uname -m)}"
 STAGING="$(mktemp -d)"
 DMG="dist/GameMode-${VERSION}-${ARCH}.dmg"

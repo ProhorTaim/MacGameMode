@@ -31,6 +31,9 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     private var batteryTick = 0
     private var exitRequested = false
     private var shuttingDown = false
+    /// Открытый системный диалог выбора приложения: пока он показан, клавиатура
+    /// и геймпад принадлежат ему, а не хабу.
+    private var activeOpenPanel: NSOpenPanel?
     private var lastPad = PadState()
     private var lastFreedMB = -1
     private var lastClosedApps = -1
@@ -330,6 +333,10 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
+        // Клавиши чужого окна (например, системного диалога выбора файла)
+        // не перехватываем.
+        if activeOpenPanel != nil { return false }
+        if let window, event.window !== window { return false }
         let code = event.keyCode
         let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
 
@@ -375,6 +382,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
 
     private func pollGamepad() {
         guard !shuttingDown else { return }
+        if activeOpenPanel != nil { lastPad = PadState(); return }
         guard let pad = GCController.controllers().compactMap({ $0.extendedGamepad }).first else {
             lastPad = PadState()
             return
@@ -473,6 +481,11 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
 
     func hubBrowseGame() {
         guard options.mode == .hub, !exitRequested else { return }
+        // Повторный клик по «Добавить игру» просто поднимает уже открытый диалог.
+        if let existing = activeOpenPanel {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
         let panel = NSOpenPanel()
         panel.title = "Добавить игру"
         panel.message = "Выберите приложение игры (.app)"
@@ -483,9 +496,20 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
         panel.canChooseFiles = true
         panel.treatsFilePackagesAsDirectories = false
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        presentWindow()
+
+        // Окно хаба висит на уровне .statusBar (выше строки меню), поэтому
+        // системный диалог оказывался под ним. На время выбора опускаем хаб
+        // до обычного уровня, а диалог поднимаем над ним; после закрытия
+        // возвращаем хаб на его уровень и делаем ключевым.
+        let hubLevel = window?.level ?? .statusBar
+        window?.level = .normal
+        panel.level = .modalPanel
+        activeOpenPanel = panel
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { [weak self] response in
             guard let self else { return }
+            self.activeOpenPanel = nil
+            self.window?.level = hubLevel
             self.presentWindow()
             guard response == .OK, let url = panel.url else { return }
             guard let entry = GameLibrary.makeEntry(url: url, forced: true) else {
@@ -495,6 +519,7 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
             self.root.showLoadingForGame(entry)
             self.hubLaunchGame(entry)
         }
+        panel.orderFrontRegardless()
     }
 
     func hubExitMode() {

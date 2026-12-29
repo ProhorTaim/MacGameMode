@@ -97,6 +97,16 @@ final class HubRootView: HubFlippedView {
     private(set) var sidebarCollapsed = false
     private(set) var loadingMode: LoadingMode = .hidden
 
+    // Плавное скрытие/показ сайдбара: 0 — сайдбар на месте, 1 — полностью скрыт.
+    // В отличие от sidebarCollapsed (целевое состояние) меняется каждый кадр,
+    // поэтому контент и сайдбар едут синхронно без рывка.
+    private var sidebarSlide: CGFloat = 0
+    private var sidebarTimer: Timer?
+    private var sidebarAnimStart: CFTimeInterval = 0
+    private var sidebarAnimFrom: CGFloat = 0
+    private var sidebarAnimTo: CGFloat = 0
+    private var sidebarAnimDuration: CFTimeInterval = 0
+
     enum LoadingMode {
         case hidden
         case game      // запуск игры из хаба (можно отменить сообщением агента)
@@ -169,9 +179,73 @@ final class HubRootView: HubFlippedView {
     }
 
     func setSidebarCollapsed(_ collapsed: Bool) {
+        guard sidebarCollapsed != collapsed else { return }
         sidebarCollapsed = collapsed
-        sidebar.isHidden = collapsed
-        needsLayout = true
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            sidebarTimer?.invalidate()
+            sidebarTimer = nil
+            sidebarSlide = collapsed ? 1 : 0
+            applySidebarLayout()
+            return
+        }
+        if !collapsed { sidebar.isHidden = false }
+        animateSidebar(to: collapsed ? 1 : 0)
+    }
+
+    /// Запускает анимацию слайда сайдбара и перестройки контента.
+    /// При повторном нажатии бургера стартует с текущей позиции, без скачка.
+    private func animateSidebar(to target: CGFloat) {
+        sidebarTimer?.invalidate()
+        let from = sidebarSlide
+        let distance = abs(target - from)
+        guard distance > 0.001 else {
+            sidebarSlide = target
+            finishSidebarAnimation()
+            return
+        }
+        sidebarAnimFrom = from
+        sidebarAnimTo = target
+        sidebarAnimStart = CACurrentMediaTime()
+        sidebarAnimDuration = 0.28 * max(0.35, Double(distance))
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.sidebarAnimationTick()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        sidebarTimer = timer
+        sidebarAnimationTick()
+    }
+
+    private func sidebarAnimationTick() {
+        let elapsed = CACurrentMediaTime() - sidebarAnimStart
+        let raw = max(0, min(1, elapsed / max(0.001, sidebarAnimDuration)))
+        let eased = raw * raw * (3 - 2 * raw) // плавный easeInOut
+        sidebarSlide = sidebarAnimFrom + (sidebarAnimTo - sidebarAnimFrom) * CGFloat(eased)
+        applySidebarLayout()
+        if raw >= 1 { finishSidebarAnimation() }
+    }
+
+    private func finishSidebarAnimation() {
+        sidebarTimer?.invalidate()
+        sidebarTimer = nil
+        sidebarSlide = sidebarCollapsed ? 1 : 0
+        applySidebarLayout()
+    }
+
+    /// Раскладывает сайдбар и сдвигает/растягивает контент текущей страницы.
+    /// Во время анимации пересчитываем только видимую страницу, чтобы не
+    /// тратить кадры на скрытую; при переключении раздела layoutPages()
+    /// выставит актуальный contentLeft обеим страницам.
+    private func applySidebarLayout() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let frames = pageFrame(for: bounds)
+        sidebar.frame = frames.sidebar
+        sidebar.alphaValue = max(0, 1 - sidebarSlide)
+        sidebar.isHidden = sidebarCollapsed && sidebarSlide >= 0.999
+        if section == .library {
+            libraryView.contentLeft = frames.contentX
+        } else {
+            settingsView.contentLeft = frames.contentX
+        }
     }
 
     // MARK: Пункт управления (яркость, громкость, Wi‑Fi, Bluetooth)
@@ -422,8 +496,12 @@ final class HubRootView: HubFlippedView {
         let sideW = bounds.width < 1100 ? HubLayout.sidebarWidthCompact : HubLayout.sidebarWidthWide
         let bodyTop = HubLayout.topBarHeight
         let bodyH = max(0, bounds.height - bodyTop - HubLayout.margin)
-        let sidebarRect = NSRect(x: HubLayout.margin, y: bodyTop, width: sideW, height: bodyH)
-        let contentX = HubLayout.margin + (sidebarCollapsed ? 0 : sideW + HubLayout.gap)
+        let visible = max(0, 1 - sidebarSlide)
+        // Сайдбар уезжает за левый край окна и растворяется, контент в это же
+        // время плавно растягивается от contentX к левому отступу.
+        let sidebarX = HubLayout.margin - sidebarSlide * (sideW + HubLayout.margin + 16)
+        let sidebarRect = NSRect(x: sidebarX, y: bodyTop, width: sideW, height: bodyH)
+        let contentX = HubLayout.margin + visible * (sideW + HubLayout.gap)
         let contentW = max(0, bounds.width - contentX - HubLayout.margin)
         let pageRect = NSRect(x: contentX, y: bodyTop, width: contentW, height: bodyH)
         return (sidebarRect, pageRect, sideW, contentX)
@@ -434,7 +512,8 @@ final class HubRootView: HubFlippedView {
         background.frame = bounds
         let frames = pageFrame(for: bounds)
         sidebar.frame = frames.sidebar
-        sidebar.isHidden = sidebarCollapsed
+        sidebar.alphaValue = max(0, 1 - sidebarSlide)
+        sidebar.isHidden = sidebarCollapsed && sidebarSlide >= 0.999
         libraryView.frame = bounds
         libraryView.contentLeft = frames.contentX
         settingsView.frame = bounds
@@ -468,7 +547,8 @@ final class HubRootView: HubFlippedView {
 
         let frames = pageFrame(for: bounds)
         sidebar.frame = frames.sidebar
-        sidebar.isHidden = sidebarCollapsed
+        sidebar.alphaValue = max(0, 1 - sidebarSlide)
+        sidebar.isHidden = sidebarCollapsed && sidebarSlide >= 0.999
         if libraryView.frame != bounds {
             libraryView.frame = bounds
         } else {
