@@ -102,8 +102,9 @@ HUD (`NSPanel` уровня `.statusBar`, `canJoinAllSpaces` + `fullScreenAuxili
 Клик вне меню или пауза снова сворачивают её; пока открыты регуляторы, пауза
 увеличивается до 15 секунд.
 
-В игровом режиме Control Center и SystemUIServer заморожены, поэтому системные
-клавиши яркости/громкости и системный OSD «молчат». GameMode перехватывает
+В игровом режиме Control Center заморожен, поэтому системные клавиши
+яркости/громкости и системный OSD могут «молчать» (SystemUIServer оставлен
+запущенным, чтобы работали системные скриншоты). GameMode перехватывает
 аппаратные клавиши яркости, громкости и Mute (F1–F3, медиа-клавиши; элементы
 Touch Bar, если система передаёт их как медиа-клавиши): сам меняет
 яркость/громкость/mute и показывает собственный OSD — тёмную капсулу внизу по
@@ -394,8 +395,11 @@ PlayCover. Внешние тома (`/Volumes/...`) автоматически �
    было (`autohide`, `autohide-delay`, `autohide-time-modifier`), удаляются —
    `defaults import` сам их не удаляет, — и Dock перезапускается уже с обычными
    настройками.
-3. **UI-агенты (9 заданий).** NotificationCenter, ControlCenter, MenuBarAgent,
-   SystemUIServer, Finder, Siri AI (`campo`), Siri, chronod, wallpaper.agent.
+3. **UI-агенты (8 заданий).** NotificationCenter, ControlCenter, MenuBarAgent,
+   Finder, Siri AI (`campo`), Siri, chronod, wallpaper.agent. SystemUIServer
+   намеренно не замораживается: он обрабатывает системные горячие клавиши
+   скриншотов (`⌘⇧3/4/5/6`) и запускает `/usr/sbin/screencapture`; без него
+   скриншоты в игровом режиме не работают.
    Это KeepAlive-задания launchd, поэтому `launchctl bootout/kickstart -k`
    заблокированы SIP (ошибка 150). Вместо этого старый процесс убивается,
    launchd поднимает новый, а агент в течение миллисекунд ловит его и
@@ -490,7 +494,7 @@ PlayCover. Внешние тома (`/Volumes/...`) автоматически �
    Dock перезапускается) и исходный режим дисплея.
 2. Замороженные процессы получают `SIGCONT` + `SIGKILL` — launchd поднимает их
    заново «с нуля»; те, что не стартовали сами (chronod и иногда
-   MenuBarAgent/SystemUIServer/Siri), запускаются через
+   MenuBarAgent/Siri), запускаются через
    `launchctl kickstart gui/501/<label>`.
 3. Агент ждёт появления процессов и даёт виджетам/обоям ~1 с на загрузку.
 4. Если включено `reopenApps`, закрытые приложения открываются через `open -g -b <bundleID>`
@@ -529,7 +533,7 @@ PlayCover. Внешние тома (`/Volumes/...`) автоматически �
   # перечисленные процессы принадлежат вашему пользователю — root не нужен
   kill -CONT <pid замороженного процесса>   # разбудить (pid виден в `gamemode status` / ps)
   killall Dock
-  killall NotificationCenter ControlCenter SystemUIServer MenuBarAgent Finder chronod WallpaperAgent 2>/dev/null
+  killall NotificationCenter ControlCenter MenuBarAgent Finder chronod WallpaperAgent 2>/dev/null
   # настройки Dock: удалить временные ключи (или импортировать dock-backup.plist)
   defaults delete com.apple.dock autohide 2>/dev/null
   defaults delete com.apple.dock autohide-delay 2>/dev/null

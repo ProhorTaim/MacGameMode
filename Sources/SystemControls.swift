@@ -3,8 +3,8 @@ import CoreGraphics
 import CoreAudio
 import AudioToolbox
 
-/// Яркость и громкость напрямую, без Control Center / SystemUIServer:
-/// в игровом режиме они заморожены, а эти регуляторы работают.
+/// Яркость и громкость напрямую, без Control Center:
+/// в игровом режиме он заморожен, а эти регуляторы работают.
 enum SystemControls {
 
     // MARK: Яркость (DisplayServices подгружается динамически, без линковки с private framework)

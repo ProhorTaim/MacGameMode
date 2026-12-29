@@ -35,7 +35,9 @@ final class GameModeEngine {
         UITarget(label: "com.apple.notificationcenterui.agent", plist: "/System/Library/LaunchAgents/com.apple.notificationcenterui.plist"),
         UITarget(label: "com.apple.controlcenter", plist: "/System/Library/LaunchAgents/com.apple.controlcenter.plist"),
         UITarget(label: "com.apple.MenuBarAgent", plist: "/System/Library/LaunchAgents/com.apple.MenuBarAgent.plist"),
-        UITarget(label: "com.apple.SystemUIServer.agent", plist: "/System/Library/LaunchAgents/com.apple.SystemUIServer.plist"),
+        // com.apple.SystemUIServer.agent НЕ замораживаем: он регистрирует системные
+        // горячие клавиши скриншотов (⌘⇧3/4/5/6) и запускает /usr/sbin/screencapture.
+        // Замороженный SystemUIServer ломает скриншоты на всё время игрового режима.
         UITarget(label: "com.apple.Finder", plist: "/System/Library/LaunchAgents/com.apple.Finder.plist"),
         // com.apple.WindowManager.agent НЕ замораживаем: на macOS 26+ создание любого
         // NSWindow (в т.ч. окна запускаемой игры) синхронно ходит к WindowManager за
