@@ -333,6 +333,12 @@ final class HubAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, H
         let code = event.keyCode
         let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
 
+        // Системные сочетания скриншотов (⌘⇧3/4/5/6, в том числе с ⌃ — в буфер)
+        // не перехватываем, чтобы они работали поверх открытого хаба.
+        if mods.contains(.command), mods.contains(.shift), [20, 21, 22, 23].contains(code) {
+            return false
+        }
+
         if mods.contains(.command) {
             if code == 12 { requestExitMode() } // ⌘Q — штатный выход из режима
             return true
