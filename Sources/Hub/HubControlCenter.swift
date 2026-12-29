@@ -149,7 +149,8 @@ final class HubCCToggleRow: HubControl {
     private let iconView: NSView
     private let titleLabel: NSTextField
     private let statusLabel = HubTheme.label("", size: 10.5, weight: .medium, color: HubTheme.textSecondary)
-    private let toggle = HubSwitch()
+    /// Системный переключатель NSSwitch.
+    private let toggle = NSSwitch()
 
     convenience init(symbol: String, title: String) {
         let icon = HubTheme.symbolView(symbol, pointSize: 14, weight: .semibold, tint: NSColor.white.withAlphaComponent(0.92))
@@ -173,12 +174,11 @@ final class HubCCToggleRow: HubControl {
         addSubview(statusLabel)
         addSubview(toggle)
 
-        toggle.onToggle = { [weak self] newValue in
-            self?.onRequestToggle?(newValue)
-        }
+        toggle.target = self
+        toggle.action = #selector(toggleChanged(_:))
         onClick = { [weak self] in
             guard let self, self.toggle.isEnabled else { return }
-            self.onRequestToggle?(!self.toggle.isOn)
+            self.onRequestToggle?(self.toggle.state != .on)
         }
     }
 
@@ -187,7 +187,7 @@ final class HubCCToggleRow: HubControl {
     func configure(on: Bool?, status: String, enabled: Bool) {
         statusLabel.stringValue = status
         toggle.isEnabled = enabled
-        if let on { toggle.setOn(on, animated: false) }
+        if let on { toggle.state = on ? .on : .off }
         toggle.alphaValue = enabled ? 1 : 0.55
         tile.alphaValue = enabled ? 1 : 0.5
         titleLabel.alphaValue = enabled ? 1 : 0.65
@@ -205,14 +205,19 @@ final class HubCCToggleRow: HubControl {
             width: 18,
             height: 20
         )
-        let toggleW: CGFloat = 46
-        let toggleH: CGFloat = 28
+        let toggleSize = toggle.intrinsicContentSize
+        let toggleW = toggleSize.width > 0 ? toggleSize.width : 40
+        let toggleH = toggleSize.height > 0 ? toggleSize.height : 24
         let toggleX = w - 10 - toggleW
         toggle.frame = NSRect(x: toggleX, y: floor((h - toggleH) / 2), width: toggleW, height: toggleH)
         let textX: CGFloat = 52
         let textW = max(0, toggleX - 10 - textX)
         titleLabel.frame = NSRect(x: textX, y: floor(h / 2) - 17, width: textW, height: 17)
         statusLabel.frame = NSRect(x: textX, y: floor(h / 2) + 2, width: textW, height: 14)
+    }
+
+    @objc private func toggleChanged(_ sender: NSSwitch) {
+        onRequestToggle?(sender.state == .on)
     }
 
     private func updateBackground() {
@@ -236,7 +241,8 @@ final class HubControlCenterPanel: HubFlippedView {
 
     var onFeedback: ((String) -> Void)?
 
-    private let glass = HubGlassPanel(cornerRadius: 26, tint: NSColor(hex: 0x0B1224, alpha: 0.42))
+    // Матовое системное стекло с лёгким блюром фона под панелью.
+    private let glass = HubGlassPanel(cornerRadius: 26, tint: NSColor(hex: 0x0B1224, alpha: 0.42), style: .regular)
     private let titleLabel = HubTheme.label("Пункт управления", size: 15, weight: .bold, rounded: true)
     private let brightnessRow = HubCCSliderRow(symbol: "sun.max.fill", title: "Яркость")
     private let volumeRow = HubCCSliderRow(symbol: "speaker.wave.2.fill", title: "Громкость")

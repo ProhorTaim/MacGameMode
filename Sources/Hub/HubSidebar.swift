@@ -4,9 +4,9 @@ import AppKit
 
 final class HubSidebarItem: HubControl {
     private let iconView = NSImageView()
-    private let titleLabel = NSTextField(labelWithString: "")
+    private let titleLabel = HubLabelField(labelWithString: "")
     private let badgeView = HubFlippedView()
-    private let badgeLabel = NSTextField(labelWithString: "")
+    private let badgeLabel = HubLabelField(labelWithString: "")
     private var badgeText: String
 
     var selected = false {
@@ -113,19 +113,21 @@ final class HubSidebar: HubFlippedView {
     var onSelect: ((HubSection) -> Void)?
     var onExit: (() -> Void)?
 
-    private let glass = HubGlassPanel(cornerRadius: 24, tint: NSColor(hex: 0x0B1324, alpha: 0.34))
-    private let sectionLabel = NSTextField(labelWithString: "")
+    // Немного более матовое системное стекло, чтобы текст сайдбара оставался
+    // читаемым поверх иконок и карточек, уходящих под него.
+    private let glass = HubGlassPanel(cornerRadius: 24, tint: NSColor(hex: 0x0B1324, alpha: 0.34), style: .regular)
+    private let sectionLabel = HubLabelField(labelWithString: "")
     private let libraryItem = HubSidebarItem(symbol: "gamecontroller.fill", title: "Игры")
     private let settingsItem = HubSidebarItem(symbol: "gearshape.fill", title: "Настройки")
     private let separator = HubHairline()
-    private let statsTitle = NSTextField(labelWithString: "")
+    private let statsTitle = HubLabelField(labelWithString: "")
     private let statFreedIcon = HubTheme.symbolView("memorychip", pointSize: 11, weight: .semibold, tint: HubTheme.textTertiary)
     private let statClosedIcon = HubTheme.symbolView("rectangle.stack.fill", pointSize: 11, weight: .semibold, tint: HubTheme.textTertiary)
     private let statDisplayIcon = HubTheme.symbolView("display", pointSize: 11, weight: .semibold, tint: HubTheme.textTertiary)
     private let statFreed = HubTheme.label("—", size: 11.5, weight: .medium, color: HubTheme.textSecondary)
     private let statClosed = HubTheme.label("—", size: 11.5, weight: .medium, color: HubTheme.textSecondary)
     private let statDisplay = HubTheme.label("—", size: 11.5, weight: .medium, color: HubTheme.textSecondary)
-    private let hints = NSTextField(wrappingLabelWithString: "")
+    private let hints = HubLabelField(wrappingLabelWithString: "")
     private let exitButton = HubPillButton(symbol: "power", title: "Выйти из режима", style: .destructive, fontSize: 12)
 
     override init(frame frameRect: NSRect) {

@@ -369,6 +369,9 @@ final class HubRootView: HubFlippedView {
     // MARK: Клавиатура и геймпад
 
     func handle(_ action: HubAction) {
+        // Любая навигация с клавиатуры/геймпада может прокрутить список под
+        // неподвижным курсором — гасим hover, как и при прокрутке колесом.
+        HubHoverGate.noteScroll()
         guard loadingMode == .hidden else { return }
         if !controlCenterPanel.isHidden {
             if action == .back { closeControlCenter() }
@@ -434,7 +437,8 @@ final class HubRootView: HubFlippedView {
         sidebar.isHidden = sidebarCollapsed
         libraryView.frame = bounds
         libraryView.contentLeft = frames.contentX
-        settingsView.frame = frames.page
+        settingsView.frame = bounds
+        settingsView.contentLeft = frames.contentX
         layoutSubtreeIfNeeded()
     }
 
@@ -471,8 +475,12 @@ final class HubRootView: HubFlippedView {
             libraryView.needsLayout = true
         }
         libraryView.contentLeft = frames.contentX
-        let pageFrame = frames.page
-        if settingsView.frame != pageFrame { settingsView.frame = pageFrame } else { settingsView.needsLayout = true }
+        if settingsView.frame != bounds {
+            settingsView.frame = bounds
+        } else {
+            settingsView.needsLayout = true
+        }
+        settingsView.contentLeft = frames.contentX
 
         loadingView.frame = loadingView.isHidden ? .zero : bounds
         dismissLayer.frame = bounds

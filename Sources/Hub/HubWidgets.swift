@@ -24,7 +24,7 @@ final class HubPillButton: HubControl {
 
     private let glass: HubGlassPanel
     private let iconView = NSImageView()
-    private let titleLabel = NSTextField(labelWithString: "")
+    private let titleLabel = HubLabelField(labelWithString: "")
     private let style: Style
     private var titleText: String
     private var symbolName: String?
@@ -169,101 +169,6 @@ final class HubPillButton: HubControl {
     }
 }
 
-// MARK: - Стеклянный переключатель
-
-final class HubSwitch: HubControl {
-    var onToggle: ((Bool) -> Void)?
-    private(set) var isOn: Bool = false
-    private let trackLayer = CALayer()
-    private let knobLayer = CALayer()
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.masksToBounds = false
-        trackLayer.cornerRadius = 14
-        trackLayer.masksToBounds = false
-        layer?.addSublayer(trackLayer)
-        knobLayer.backgroundColor = NSColor.white.cgColor
-        knobLayer.cornerRadius = 11
-        knobLayer.shadowColor = NSColor.black.cgColor
-        knobLayer.shadowOpacity = 0.28
-        knobLayer.shadowRadius = 3
-        knobLayer.shadowOffset = CGSize(width: 0, height: -1.5)
-        layer?.addSublayer(knobLayer)
-        apply(animated: false)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    func setOn(_ value: Bool, animated: Bool = false) {
-        guard isOn != value || !animated else { return }
-        isOn = value
-        apply(animated: animated)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        let wasPressed = pressed
-        super.mouseUp(with: event)
-        if wasPressed {
-            isOn.toggle()
-            apply(animated: true)
-            onToggle?(isOn)
-        }
-    }
-
-    override func layout() {
-        super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        trackLayer.frame = bounds
-        trackLayer.cornerRadius = bounds.height / 2
-        layoutKnob()
-        CATransaction.commit()
-    }
-
-    private func layoutKnob() {
-        let knobSide: CGFloat = 22
-        let inset: CGFloat = max(0, (bounds.height - knobSide) / 2)
-        let x = isOn ? bounds.width - knobSide - inset : inset
-        knobLayer.frame = CGRect(x: x, y: inset, width: knobSide, height: knobSide)
-        knobLayer.cornerRadius = knobSide / 2
-    }
-
-    private func apply(animated: Bool) {
-        let trackOn = NSColor(hex: 0x2F6BFF, alpha: 0.95).cgColor
-        let trackOff = NSColor(white: 1, alpha: 0.16).cgColor
-        if animated {
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(0.18)
-            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
-            knobLayer.frame = knobFrame()
-            trackLayer.backgroundColor = isOn ? trackOn : trackOff
-            CATransaction.commit()
-        } else {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            trackLayer.backgroundColor = isOn ? trackOn : trackOff
-            knobLayer.frame = knobFrame()
-            CATransaction.commit()
-        }
-        needsLayout = true
-    }
-
-    private func knobFrame() -> CGRect {
-        let knobSide: CGFloat = 22
-        let inset: CGFloat = max(0, (bounds.height - knobSide) / 2)
-        let x = isOn ? bounds.width - knobSide - inset : inset
-        return CGRect(x: x, y: inset, width: knobSide, height: knobSide)
-    }
-
-    override func updateHover() {
-        alphaValue = hovering ? 1.0 : 0.92
-    }
-
-    override func updatePress() {}
-}
-
 // MARK: - Индикатор-радиокнопка для списка разрешений
 
 final class HubRadioIndicator: HubFlippedView {
@@ -333,9 +238,65 @@ final class HubClipView: NSClipView {
     }
 }
 
+/// Скролл-вью с глобальным подавлением hover на время прокрутки: карточки,
+/// проезжающие под неподвижным курсором, не должны подсвечиваться.
+final class HubScrollView: NSScrollView {
+    private var boundsObserver: NSObjectProtocol?
+
+    /// Начинает следить за сменой положения clip-вью: колесо, трекпад,
+    /// программный scroll(to:) и прокрутка к выбранной строке по стрелкам.
+    func installHoverGate() {
+        contentView.postsBoundsChangedNotifications = true
+        boundsObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: contentView,
+            queue: .main
+        ) { _ in
+            HubHoverGate.noteScroll()
+        }
+    }
+
+    deinit {
+        if let boundsObserver { NotificationCenter.default.removeObserver(boundsObserver) }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        HubHoverGate.noteScroll()
+        // Библиотека и настройки скроллятся только по вертикали: гасим
+        // горизонтальную составляющую жеста, иначе сетку/список можно слегка сдвинуть.
+        let dx = event.scrollingDeltaX
+        let dy = event.scrollingDeltaY
+        if abs(dx) > 0.01 {
+            let clip = contentView
+            if abs(dy) < 0.01 {
+                if clip.bounds.origin.x != 0 {
+                    clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y))
+                }
+                return
+            }
+            if let cg = event.cgEvent?.copy() {
+                cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: 0)
+                cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: 0)
+                cg.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: 0)
+                if let stripped = NSEvent(cgEvent: cg) {
+                    super.scrollWheel(with: stripped)
+                    if clip.bounds.origin.x != 0 {
+                        clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y))
+                    }
+                    return
+                }
+            }
+        }
+        super.scrollWheel(with: event)
+        if contentView.bounds.origin.x != 0 {
+            contentView.scroll(to: NSPoint(x: 0, y: contentView.bounds.origin.y))
+        }
+    }
+}
+
 enum HubScroll {
     static func make() -> NSScrollView {
-        let scroll = NSScrollView(frame: .zero)
+        let scroll = HubScrollView(frame: .zero)
         scroll.contentView = HubClipView(frame: .zero)
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false
@@ -347,6 +308,7 @@ enum HubScroll {
         scroll.horizontalScrollElasticity = .none
         scroll.borderType = .noBorder
         scroll.documentView = HubFlippedView()
+        scroll.installHoverGate()
         return scroll
     }
 }

@@ -3,14 +3,40 @@ import QuartzCore
 
 // MARK: - Карточка игры (вид «Сетка»)
 
+/// Треугольник «играть» для круглой кнопки карточки: рисуется векторно и
+/// центрируется по геометрическому центру круга (с оптическим сдвигом вправо).
+final class HubPlayGlyph: HubFlippedView {
+    override func draw(_ dirtyRect: NSRect) {
+        let w = bounds.width
+        let h = bounds.height
+        guard w > 2, h > 2 else { return }
+        let triW = floor(w * 0.42)
+        let triH = floor(h * 0.46)
+        let x = (w - triW) / 2 + 0.5
+        let y = (h - triH) / 2
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: x, y: y))
+        path.line(to: NSPoint(x: x, y: y + triH))
+        path.line(to: NSPoint(x: x + triW, y: y + triH / 2))
+        path.close()
+        path.lineJoinStyle = .round
+        path.lineWidth = 1.5
+        NSColor.white.setFill()
+        NSColor.white.setStroke()
+        path.fill()
+        path.stroke()
+    }
+}
+
 final class HubGameCard: HubControl {
     let entry: GameEntry
+    var onPlay: (() -> Void)?
     private let glass = HubGlassPanel(cornerRadius: 22, tint: NSColor(hex: 0x0D162B, alpha: 0.22), interactive: true)
     private let ring = HubFlippedView()
     private let iconView = NSImageView()
-    private let nameLabel = NSTextField(wrappingLabelWithString: "")
-    private let playBadge = HubFlippedView()
-    private let playIcon = NSImageView()
+    private let nameLabel = HubLabelField(wrappingLabelWithString: "")
+    private let playBadge = HubControl()
+    private let playIcon = HubPlayGlyph()
     private var iconSide: CGFloat = 96
 
     var selected = false {
@@ -58,12 +84,8 @@ final class HubGameCard: HubControl {
         playBadge.layer?.borderWidth = 1
         playBadge.layer?.borderColor = NSColor.white.withAlphaComponent(0.55).cgColor
         playBadge.isHidden = true
+        playBadge.onClick = { [weak self] in self?.onPlay?() }
         addSubview(playBadge)
-
-        playIcon.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Запустить")?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9, weight: .bold))
-        playIcon.contentTintColor = .white
-        playIcon.imageScaling = .scaleProportionallyDown
         playBadge.addSubview(playIcon)
 
         updateAppearance(animated: false)
@@ -95,7 +117,8 @@ final class HubGameCard: HubControl {
 
         let badgeSide: CGFloat = 24
         playBadge.frame = NSRect(x: w - badgeSide - 10, y: 10, width: badgeSide, height: badgeSide)
-        playIcon.frame = NSRect(x: 7, y: 5, width: 10, height: 12)
+        playIcon.frame = playBadge.bounds
+        playIcon.needsDisplay = true
     }
 
     private func updateAppearance(animated: Bool) {
@@ -139,6 +162,11 @@ final class HubLibraryGrid: HubLibraryCollection {
             let card = HubGameCard(entry: item.entry, icon: item.icon)
             card.onClick = { [weak self] in self?.select(index: i, notify: true, scroll: false) }
             card.onDoubleClick = { [weak self] in
+                guard let self else { return }
+                self.select(index: i, notify: true, scroll: false)
+                self.onLaunch?(i)
+            }
+            card.onPlay = { [weak self] in
                 guard let self else { return }
                 self.select(index: i, notify: true, scroll: false)
                 self.onLaunch?(i)
@@ -217,7 +245,12 @@ final class HubLibraryView: HubFlippedView {
     private(set) var style: HubLibraryStyle = .console
 
     private let headerH: CGFloat = 62
-    private let fadeBottomH: CGFloat = 74
+    /// Насколько ниже шапки заканчивается fade-in: контент не просвечивает под заголовком.
+    private let topFadeIn: CGFloat = 24
+    /// Высота нижнего fade-out у самой границы окна.
+    private let fadeBottomH: CGFloat = 56
+    /// Насколько последняя строка/карточка заходит в нижний fade, чтобы не было пустого зазора.
+    private let fadeBottomContentInset: CGFloat = 20
     /// Левый отступ контентной области (правее сайдбара). Сама библиотека
     /// занимает всё окно и уходит под стекло сайдбара.
     var contentLeft: CGFloat = 0 {
@@ -437,9 +470,9 @@ final class HubLibraryView: HubFlippedView {
         let height = max(10, bounds.height)
         let headerBottom = HubLayout.topBarHeight + headerH
         collection.contentLeft = contentLeft
-        collection.contentTop = headerBottom + 10
-        collection.contentBottom = fadeBottomH
-        collection.safeTop = headerBottom
+        collection.contentTop = headerBottom + topFadeIn
+        collection.contentBottom = fadeBottomContentInset
+        collection.safeTop = headerBottom + topFadeIn
         collection.safeBottom = fadeBottomH
         collection.relayout(width: width, height: height)
     }
@@ -491,15 +524,15 @@ final class HubLibraryView: HubFlippedView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
-        // Вертикальные fade-края скролла: фиксированная маска на NSScrollView,
-        // от низа шапки до низа окна. Слой NSScrollView не перевёрнут:
-        // startPoint (0.5, 1) — верх, endPoint (0.5, 0) — низ.
+        // Вертикальные fade-края скролла: фиксированная маска на неподвижной
+        // обёртке scrollHost. Слой перевёрнут вместе с вью: y=0 — верх, y=1 — низ.
+        // Верх полностью скрыт под шапкой, низ плавно уходит у границы окна.
         scrollFadeMask.frame = scrollHost.bounds
-        let topStart = max(0, min(h * 0.45, headerY)) / h
-        let topEnd = max(topStart, min(h * 0.72, headerBottom)) / h
+        let topStart = max(0, min(h * 0.45, headerBottom)) / h
+        let topEnd = max(topStart, min(h * 0.72, headerBottom + topFadeIn)) / h
         let bottom = max(0, min(h * 0.45, fadeBottomH)) / h
-        scrollFadeMask.startPoint = CGPoint(x: 0.5, y: 1)
-        scrollFadeMask.endPoint = CGPoint(x: 0.5, y: 0)
+        scrollFadeMask.startPoint = CGPoint(x: 0.5, y: 0)
+        scrollFadeMask.endPoint = CGPoint(x: 0.5, y: 1)
         scrollFadeMask.colors = [
             NSColor.clear.cgColor,
             NSColor.clear.cgColor,

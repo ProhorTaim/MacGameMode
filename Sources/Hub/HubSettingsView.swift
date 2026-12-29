@@ -16,7 +16,7 @@ final class HubResolutionRow: HubControl {
 
     init(choice: DisplayModeChoice) {
         self.choice = choice
-        titleLabel = NSTextField(labelWithString: choice.title)
+        titleLabel = HubLabelField(labelWithString: choice.title)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 12
@@ -73,7 +73,8 @@ final class HubToggleRow: HubControl {
     private let iconView = NSImageView()
     private let titleLabel: NSTextField
     private let subtitleLabel: NSTextField
-    private let toggle = HubSwitch()
+    /// Системный переключатель NSSwitch: овальный, стеклянный, с системной анимацией.
+    private let toggle = NSSwitch()
     private(set) var value: Bool
     private var tint: NSColor
 
@@ -86,8 +87,8 @@ final class HubToggleRow: HubControl {
         self.key = key
         self.value = value
         self.tint = tint
-        titleLabel = NSTextField(labelWithString: title)
-        subtitleLabel = NSTextField(labelWithString: subtitle)
+        titleLabel = HubLabelField(labelWithString: title)
+        subtitleLabel = HubLabelField(labelWithString: subtitle)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = 14
@@ -116,17 +117,14 @@ final class HubToggleRow: HubControl {
         subtitleLabel.lineBreakMode = .byTruncatingTail
         addSubview(subtitleLabel)
 
+        toggle.state = value ? .on : .off
+        toggle.target = self
+        toggle.action = #selector(toggleChanged(_:))
         addSubview(toggle)
-        toggle.setOn(value, animated: false)
-        toggle.onToggle = { [weak self] newValue in
-            guard let self else { return }
-            self.value = newValue
-            self.onChange?(newValue)
-        }
         onClick = { [weak self] in
             guard let self else { return }
             self.value.toggle()
-            self.toggle.setOn(self.value, animated: true)
+            self.toggle.state = self.value ? .on : .off
             self.onChange?(self.value)
         }
         updateBackground()
@@ -137,7 +135,14 @@ final class HubToggleRow: HubControl {
     func setValue(_ newValue: Bool) {
         guard value != newValue else { return }
         value = newValue
-        toggle.setOn(newValue, animated: false)
+        toggle.state = newValue ? .on : .off
+    }
+
+    @objc private func toggleChanged(_ sender: NSSwitch) {
+        let newValue = sender.state == .on
+        guard value != newValue else { return }
+        value = newValue
+        onChange?(newValue)
     }
 
     override func layout() {
@@ -145,8 +150,9 @@ final class HubToggleRow: HubControl {
         let h = bounds.height
         tile.frame = NSRect(x: 12, y: floor((h - 34) / 2), width: 34, height: 34)
         iconView.frame = NSRect(x: 8, y: 8, width: 18, height: 18)
-        let toggleW: CGFloat = 46
-        let toggleH: CGFloat = 28
+        let toggleSize = toggle.intrinsicContentSize
+        let toggleW = toggleSize.width > 0 ? toggleSize.width : 40
+        let toggleH = toggleSize.height > 0 ? toggleSize.height : 24
         let toggleX = bounds.width - 14 - toggleW
         toggle.frame = NSRect(x: toggleX, y: floor((h - toggleH) / 2), width: toggleW, height: toggleH)
         let textX: CGFloat = 58
@@ -181,7 +187,25 @@ final class HubSettingsView: HubFlippedView {
     private let subtitleLabel = HubTheme.label("Экран, приложения и поведение игрового режима · изменения сохраняются сразу",
                                                size: 12.5, weight: .medium, color: HubTheme.textSecondary)
     private let scroll = HubScroll.make()
+    /// Неподвижная обёртка скролла с маской Fade Edges (верх под шапкой, низ у края окна).
+    private let scrollHost = HubFlippedView()
+    private let fadeMask = CAGradientLayer()
     private let doc = HubFlippedView()
+
+    private let headerH: CGFloat = 64
+    /// Fade-in ниже шапки: текст заголовка остаётся читаемым поверх скролла.
+    private let topFadeIn: CGFloat = 24
+    /// Нижний fade-out у самой границы окна.
+    private let fadeBottomH: CGFloat = 56
+    /// Левый отступ контентной области (правее сайдбара); страница занимает всё окно.
+    var contentLeft: CGFloat = 0 {
+        didSet {
+            if abs(oldValue - contentLeft) > 0.5 {
+                needsLayout = true
+                if window != nil { layoutSubtreeIfNeeded() }
+            }
+        }
+    }
 
     private let screenGlass = HubGlassPanel(cornerRadius: 24, tint: NSColor(white: 1, alpha: 0.04))
     private let screenTitle = HubTheme.label("Разрешение экрана", size: 15, weight: .semibold, rounded: true)
@@ -208,11 +232,16 @@ final class HubSettingsView: HubFlippedView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
+        // Сначала прокручиваемый контент (под шапкой и на всё окно), затем шапка.
+        scrollHost.wantsLayer = true
+        scroll.documentView = doc
+        scrollHost.addSubview(scroll)
+        addSubview(scrollHost)
         addSubview(titleLabel)
         addSubview(subtitleLabel)
+        scrollHost.layer?.masksToBounds = true
+        scrollHost.layer?.mask = fadeMask
         subtitleLabel.lineBreakMode = .byTruncatingTail
-        scroll.documentView = doc
-        addSubview(scroll)
 
         currentLabel.alignment = .right
         screenSubtitle.maximumNumberOfLines = 2
@@ -325,7 +354,7 @@ final class HubSettingsView: HubFlippedView {
                 ? resolutionRows[clamped]
                 : toggleRows[max(0, min(clamped - resolutionRows.count, toggleRows.count - 1))]
             if let view {
-                _ = view.scrollToVisible(view.bounds.insetBy(dx: 0, dy: -8))
+                revealRow(view)
             }
         }
     }
@@ -412,23 +441,83 @@ final class HubSettingsView: HubFlippedView {
 
     // MARK: Раскладка
 
+    /// Прокручивает документ так, чтобы выбранная строка не уезжала под шапку
+    /// и не тонула в нижнем fade-крае.
+    private func revealRow(_ target: NSView) {
+        let clip = scroll.contentView
+        let viewportH = clip.bounds.height
+        guard viewportH > 1 else { return }
+        let top = HubLayout.topBarHeight + headerH
+        let bottom = fadeBottomH
+        let rect = target.frame.insetBy(dx: 0, dy: -8)
+        var offset = clip.bounds.origin.y
+        if rect.minY < offset + top {
+            offset = rect.minY - top
+        } else if rect.maxY > offset + viewportH - bottom {
+            offset = rect.maxY - (viewportH - bottom)
+        }
+        let maxOffset = max(0, doc.frame.height - viewportH)
+        offset = max(0, min(offset, maxOffset))
+        if abs(offset - clip.bounds.origin.y) > 0.5 {
+            clip.scroll(to: NSPoint(x: 0, y: floor(offset)))
+            scroll.reflectScrolledClipView(clip)
+        }
+    }
+
     override func layout() {
         super.layout()
         let w = bounds.width
         let h = bounds.height
-        let headerH: CGFloat = 64
-        titleLabel.frame = NSRect(x: 4, y: 2, width: max(0, w - 8), height: 32)
-        subtitleLabel.frame = NSRect(x: 5, y: 37, width: max(0, w - 10), height: 18)
-        scroll.frame = NSRect(x: 0, y: headerH, width: w, height: max(0, h - headerH))
-        layoutDocument(width: scroll.contentSize.width)
+        let headerY = HubLayout.topBarHeight
+        let headerBottom = headerY + headerH
+        let left = max(0, contentLeft)
+        let contentRight = max(left + 200, w - HubLayout.libraryGutter)
+
+        titleLabel.frame = NSRect(x: left + 4, y: headerY + 2, width: max(0, contentRight - left - 8), height: 32)
+        subtitleLabel.frame = NSRect(x: left + 5, y: headerY + 37, width: max(0, contentRight - left - 10), height: 18)
+        scrollHost.frame = bounds
+        scroll.frame = scrollHost.bounds
+        updateFadeMask(headerY: headerY, headerBottom: headerBottom, height: h)
+        layoutDocument(width: scroll.contentSize.width, contentLeft: left, contentRight: contentRight,
+                       contentTop: headerBottom + topFadeIn)
     }
 
-    private func layoutDocument(width: CGFloat) {
+    private func updateFadeMask(headerY: CGFloat, headerBottom: CGFloat, height: CGFloat) {
+        let h = max(1, height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fadeMask.frame = scrollHost.bounds
+        // Слой перевёрнут вместе с вью: y=0 — верх, y=1 — низ.
+        fadeMask.startPoint = CGPoint(x: 0.5, y: 0)
+        fadeMask.endPoint = CGPoint(x: 0.5, y: 1)
+        let topStart = max(0, min(h * 0.45, headerBottom)) / h
+        let topEnd = max(topStart, min(h * 0.72, headerBottom + topFadeIn)) / h
+        let bottom = max(0, min(h * 0.45, fadeBottomH)) / h
+        fadeMask.colors = [
+            NSColor.clear.cgColor,
+            NSColor.clear.cgColor,
+            NSColor.black.cgColor,
+            NSColor.black.cgColor,
+            NSColor.clear.cgColor
+        ]
+        fadeMask.locations = [
+            0,
+            NSNumber(value: Double(topStart)),
+            NSNumber(value: Double(topEnd)),
+            NSNumber(value: Double(1 - bottom)),
+            1
+        ]
+        CATransaction.commit()
+    }
+
+    private func layoutDocument(width: CGFloat, contentLeft: CGFloat, contentRight: CGFloat, contentTop: CGFloat) {
         guard width > 10 else { return }
         let innerX: CGFloat = 4
-        let panelW = max(200, width - innerX * 2)
+        let panelX = contentLeft + innerX
+        let panelW = max(200, contentRight - contentLeft - innerX * 2)
         let padX: CGFloat = 20
         let resCount = resolutionRows.count
+        let top = contentTop
 
         // Панель «Разрешение экрана».
         resColumns = panelW >= 900 ? 3 : 2
@@ -437,39 +526,39 @@ final class HubSettingsView: HubFlippedView {
         let resRows = max(1, Int(ceil(Double(max(1, resCount)) / Double(resColumns))))
         let optionsY: CGFloat = 84
         let screenH = optionsY + CGFloat(resRows) * rowH + CGFloat(max(0, resRows - 1)) * rowGap + 16
-        screenGlass.frame = NSRect(x: innerX, y: 0, width: panelW, height: screenH)
-        screenTitle.frame = NSRect(x: innerX + padX, y: 16, width: 240, height: 20)
-        currentLabel.frame = NSRect(x: innerX + panelW - padX - 260, y: 17, width: 260, height: 18)
-        screenSubtitle.frame = NSRect(x: innerX + padX, y: 40, width: panelW - padX * 2, height: 34)
+        screenGlass.frame = NSRect(x: panelX, y: top, width: panelW, height: screenH)
+        screenTitle.frame = NSRect(x: panelX + padX, y: top + 16, width: 240, height: 20)
+        currentLabel.frame = NSRect(x: panelX + panelW - padX - 260, y: top + 17, width: 260, height: 18)
+        screenSubtitle.frame = NSRect(x: panelX + padX, y: top + 40, width: panelW - padX * 2, height: 34)
 
         let rowW = floor((panelW - padX * 2 - rowGap * CGFloat(resColumns - 1)) / CGFloat(resColumns))
         for (i, row) in resolutionRows.enumerated() {
             let r = i / resColumns
             let c = i % resColumns
-            row.frame = NSRect(x: innerX + padX + CGFloat(c) * (rowW + rowGap),
-                               y: optionsY + CGFloat(r) * (rowH + rowGap),
+            row.frame = NSRect(x: panelX + padX + CGFloat(c) * (rowW + rowGap),
+                               y: top + optionsY + CGFloat(r) * (rowH + rowGap),
                                width: rowW, height: rowH)
         }
 
         // Панель «Поведение».
-        let behaviorY = screenH + 16
+        let behaviorY = top + screenH + 16
         let toggleH: CGFloat = 58
         let toggleGap: CGFloat = 6
         let toggleTop: CGFloat = 76
         let n = toggleRows.count
         let behaviorH = toggleTop + CGFloat(n) * toggleH + CGFloat(max(0, n - 1)) * toggleGap + 14
-        behaviorGlass.frame = NSRect(x: innerX, y: behaviorY, width: panelW, height: behaviorH)
-        behaviorTitle.frame = NSRect(x: innerX + padX, y: behaviorY + 16, width: 240, height: 20)
-        behaviorSubtitle.frame = NSRect(x: innerX + padX, y: behaviorY + 40, width: panelW - padX * 2, height: 18)
+        behaviorGlass.frame = NSRect(x: panelX, y: behaviorY, width: panelW, height: behaviorH)
+        behaviorTitle.frame = NSRect(x: panelX + padX, y: behaviorY + 16, width: 240, height: 20)
+        behaviorSubtitle.frame = NSRect(x: panelX + padX, y: behaviorY + 40, width: panelW - padX * 2, height: 18)
         for (j, row) in toggleRows.enumerated() {
-            row.frame = NSRect(x: innerX + padX,
+            row.frame = NSRect(x: panelX + padX,
                                y: behaviorY + toggleTop + CGFloat(j) * (toggleH + toggleGap),
                                width: panelW - padX * 2, height: toggleH)
         }
 
         let footerY = behaviorY + behaviorH + 12
-        footerHint.frame = NSRect(x: innerX + padX, y: footerY, width: panelW - padX * 2, height: 18)
-        let docH = max(footerY + 30, scroll.contentSize.height)
+        footerHint.frame = NSRect(x: panelX + padX, y: footerY, width: panelW - padX * 2, height: 18)
+        let docH = max(scroll.contentSize.height, footerY + 18 + fadeBottomH)
         if abs(doc.frame.height - docH) > 0.5 || abs(doc.frame.width - width) > 0.5 {
             doc.frame = NSRect(x: 0, y: 0, width: width, height: docH)
         }

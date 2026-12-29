@@ -3,6 +3,31 @@ import QuartzCore
 
 // MARK: - Фирменный стиль MacGameMode: синий + красный, Liquid Glass, SF
 
+// MARK: - Текстовые поля с оптической поправкой по вертикали
+
+/// NSTextField по умолчанию рисует строку чуть выше геометрической середины
+/// (свободный вынос снизу визуально поднимает текст). Сдвигаем область отрисовки
+/// на 1.5 pt вниз, чтобы подписи в кнопках, строках и с иконками стояли по центру.
+final class HubLabelCell: NSTextFieldCell {
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        var r = super.drawingRect(forBounds: rect)
+        let dy: CGFloat = 1.5
+        if controlView?.isFlipped ?? false {
+            r.origin.y += dy
+        } else {
+            r.origin.y -= dy
+        }
+        return r
+    }
+}
+
+final class HubLabelField: NSTextField {
+    override class var cellClass: AnyClass? {
+        get { HubLabelCell.self }
+        set {}
+    }
+}
+
 enum HubSection {
     case library
     case settings
@@ -62,7 +87,7 @@ enum HubTheme {
 
     static func label(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .regular,
                       color: NSColor = textPrimary, rounded: Bool = false) -> NSTextField {
-        let l = NSTextField(labelWithString: text)
+        let l = HubLabelField(labelWithString: text)
         l.font = font(size, weight, rounded: rounded)
         l.textColor = color
         l.backgroundColor = .clear
@@ -78,7 +103,7 @@ enum HubTheme {
 
     static func wrappingLabel(_ text: String = "", size: CGFloat, weight: NSFont.Weight = .regular,
                               color: NSColor = textPrimary, rounded: Bool = false) -> NSTextField {
-        let l = NSTextField(wrappingLabelWithString: text)
+        let l = HubLabelField(wrappingLabelWithString: text)
         l.font = font(size, weight, rounded: rounded)
         l.textColor = color
         l.isSelectable = false
@@ -374,6 +399,27 @@ final class HubGlassPanel: HubFlippedView {
 
 // MARK: - Кликабельная основа (мышь + наведение + двойной клик)
 
+/// Глобальный «стоп-кран» для hover-эффектов на время прокрутки колесом/трекпадом:
+/// при скролле под неподвижным курсором AppKit шлёт mouseEntered карточкам,
+/// которые проезжают под ним. Без этого они бы все подсвечивались как наведённые.
+enum HubHoverGate {
+    private static var scrollUntil: CFTimeInterval = 0
+    private static let controls = NSHashTable<HubControl>.weakObjects()
+
+    static var isScrolling: Bool { CACurrentMediaTime() < scrollUntil }
+
+    static func register(_ control: HubControl) {
+        controls.add(control)
+    }
+
+    static func noteScroll() {
+        scrollUntil = CACurrentMediaTime() + 0.28
+        for control in controls.allObjects where control.hovering {
+            control.clearHoverForScroll()
+        }
+    }
+}
+
 class HubControl: HubFlippedView {
     var onClick: (() -> Void)?
     var onDoubleClick: (() -> Void)?
@@ -386,6 +432,13 @@ class HubControl: HubFlippedView {
     private(set) var hovering = false
     private(set) var pressed = false
     private var trackingArea: NSTrackingArea?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        HubHoverGate.register(self)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -411,17 +464,36 @@ class HubControl: HubFlippedView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let t = trackingArea { removeTrackingArea(t) }
-        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
         addTrackingArea(t)
         trackingArea = t
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard !HubHoverGate.isScrolling else {
+            if hovering { hovering = false; updateHover() }
+            return
+        }
         hovering = true
         updateHover()
     }
 
+    override func mouseMoved(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        let want = isEnabled && inside && !HubHoverGate.isScrolling
+        if want != hovering {
+            hovering = want
+            updateHover()
+        }
+    }
+
     override func mouseExited(with event: NSEvent) {
+        hovering = false
+        updateHover()
+    }
+
+    fileprivate func clearHoverForScroll() {
+        guard hovering else { return }
         hovering = false
         updateHover()
     }

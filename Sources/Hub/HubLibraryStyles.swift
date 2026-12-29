@@ -109,8 +109,8 @@ final class HubGameListRow: HubControl {
     private let glass = HubGlassPanel(cornerRadius: 20, tint: NSColor(hex: 0x0D162B, alpha: 0.22), interactive: true)
     private let ring = HubFlippedView()
     private let iconView = NSImageView()
-    private let nameLabel = NSTextField(labelWithString: "")
-    private let pathLabel = NSTextField(labelWithString: "")
+    private let nameLabel = HubLabelField(labelWithString: "")
+    private let pathLabel = HubLabelField(labelWithString: "")
     private let playCircle = HubFlippedView()
     private let playIcon = NSImageView()
 
